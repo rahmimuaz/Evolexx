@@ -57,6 +57,7 @@ function AppContent() {
               <Route path="/" element={<AdminDashboard />} />
               <Route path="/AddProduct" element={<AddProduct />} />
               <Route path="/EditProduct/:id" element={<EditProduct />} />
+              <Route path="/register" element={<RegisterForm />} />
               <Route path="/Products" element={<Products />} />
               <Route path="/OrderList" element={<OrderList />} />
               <Route path="/ToBeShippedList" element={<ToBeShippedList />} />
@@ -78,7 +79,6 @@ function AppContent() {
         <Suspense fallback={<LoadingFallback />}>
           <Routes>
             <Route path="/login" element={<PublicRoute><LoginForm /></PublicRoute>} />
-            <Route path="/register" element={<PublicRoute><RegisterForm /></PublicRoute>} />
             <Route path="*" element={<Navigate to="/login" replace />} />
           </Routes>
         </Suspense>

@@ -127,11 +127,9 @@ router.get('/order/:id', protect, async (req, res) => {
       throw new Error('To Be Shipped Order not found');
     }
 
-    // Optional: Add authorization check if needed, e.g., only the associated user or admin can view
-    // if (toBeShippedOrder.user.toString() !== req.user._id.toString() && !req.user.isAdmin) {
-    //   res.status(403); // Forbidden
-    //   throw new Error('Not authorized to view this shipment.');
-    // }
+    if (req.userType !== 'admin' && String(toBeShippedOrder.user?._id) !== String(req.user._id)) {
+      return res.status(403).json({ message: 'Not authorized to view this shipment.' });
+    }
 
     // Serialize order to convert Map objects to plain objects
     const serializedOrder = {
@@ -144,7 +142,7 @@ router.get('/order/:id', protect, async (req, res) => {
   } catch (error) {
     console.error(`[toBeShippedRoutes] Error fetching single to-be-shipped order with ID ${req.params.id}:`, error);
     // Send a more informative error message to the client
-    res.status(error.statusCode || 500).json({ message: error.message || 'Error fetching to-be-shipped order details.' });
+    res.status(error.statusCode || (res.statusCode >= 400 ? res.statusCode : 500)).json({ message: error.message || 'Error fetching to-be-shipped order details.' });
   }
 });
 

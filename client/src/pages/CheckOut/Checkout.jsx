@@ -7,6 +7,7 @@ import { toast } from 'react-toastify';
 import { FaMoneyBillWave, FaCreditCard, FaUniversity, FaCheck } from 'react-icons/fa';
 import BankTransferModal from '../Payment/BankTransferModal';
 import './Checkout.css';
+import { getItemPrice } from '../../utils/cartSelection';
 import Footer from '../../components/Footer/Footer';
 
 const API_BASE_URL = process.env.REACT_APP_API_BASE_URL;
@@ -189,54 +190,27 @@ const Checkout = () => {
         phone: formData.phone
       };
 
-      // Helper to get item price (variation price or product price)
-      const getItemPrice = (item) => {
-        if (item.product?.hasVariations && item.selectedVariation) {
-          const matchingVariation = item.product.variations?.find(v => 
-            v.variationId === item.selectedVariation.variationId
-          );
-          if (matchingVariation) {
-            return matchingVariation.discountPrice || matchingVariation.price || item.product.price || 0;
-          }
-        }
-        return item.product?.discountPrice || item.product?.price || 0;
-      };
-
       const orderItems = cartItems.map(item => {
         const orderItem = {
           product: item.product._id,
-          quantity: item.quantity,
-          price: getItemPrice(item)
+          quantity: item.quantity
         };
         
-        // Include complete variation data if available (with images and all details)
+        // Send only the selected attributes; the server determines price and stock.
         if (item.product?.hasVariations && item.selectedVariation) {
           orderItem.selectedVariation = {
-            attributes: item.selectedVariation.attributes,
-            stock: item.selectedVariation.stock,
-            price: item.selectedVariation.price,
-            discountPrice: item.selectedVariation.discountPrice,
-            images: item.selectedVariation.images || [] // Include variation images
+            attributes: item.selectedVariation.attributes
           };
         }
         
         return orderItem;
       });
 
-      const total = cartItems.reduce(
-        (acc, item) => {
-          if (!item.product) return acc;
-          return acc + getItemPrice(item) * item.quantity;
-        },
-        0
-      );
-
       const orderData = {
         shippingAddress,
         paymentMethod: formData.paymentMethod,
         bankTransferProof: proofUrl || bankTransferProofUrl,
-        orderItems,
-        totalPrice: total
+        orderItems
       };
 
       const { data } = await axios.post(
@@ -245,7 +219,7 @@ const Checkout = () => {
         config
       );
 
-      clearCart();
+      await clearCart();
       toast.success('Order placed successfully!');
       navigate(`/order/${data._id}`);
     } catch (error) {
@@ -274,30 +248,6 @@ const Checkout = () => {
   const handleImageError = (e) => {
     e.target.style.display = 'none';
     e.target.nextSibling.style.display = 'flex';
-  };
-
-  // Helper to get item price (variation price or product price)
-  const getItemPrice = (item) => {
-    if (item.product?.hasVariations && item.selectedVariation) {
-      // Use variation price directly from selectedVariation
-      if (item.selectedVariation.discountPrice) {
-        return item.selectedVariation.discountPrice;
-      }
-      if (item.selectedVariation.price) {
-        return item.selectedVariation.price;
-      }
-      // Fallback: try to find matching variation in product
-      const matchingVariation = item.product.variations?.find(v => {
-        if (!v.attributes || !item.selectedVariation.attributes) return false;
-        return Object.keys(item.selectedVariation.attributes).every(key => 
-          v.attributes[key] === item.selectedVariation.attributes[key]
-        );
-      });
-      if (matchingVariation) {
-        return matchingVariation.discountPrice || matchingVariation.price || item.product.price || 0;
-      }
-    }
-    return item.product?.discountPrice || item.product?.price || 0;
   };
 
   // Calculate totals - use variation price if available

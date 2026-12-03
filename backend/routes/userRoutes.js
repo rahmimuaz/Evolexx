@@ -13,6 +13,6 @@ router.route('/cart')
   .put(protect, updateCartItemQuantity)
   .get(protect, getUserCart)
   .delete(protect, clearUserCart);
-router.route('/cart/:productId').delete(protect, removeFromUserCart);
+router.route('/cart/:cartItemId').delete(protect, removeFromUserCart);
 
 export default router; 

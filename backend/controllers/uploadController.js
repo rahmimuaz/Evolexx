@@ -52,7 +52,6 @@ export const uploadBankTransferProof = [
       console.log('=== UPLOAD REQUEST RECEIVED ===');
       console.log('Request body:', req.body);
       console.log('Request file:', req.file);
-      console.log('Request headers:', req.headers);
       
       // Check for multer errors
       if (req.fileValidationError) {

@@ -57,7 +57,7 @@ export const CartProvider = ({ children }) => {
       
       if (product.selectedVariation) {
         requestBody.selectedVariation = {
-          attributes: product.selectedVariation.selectedAttributes || product.selectedVariation.attributes,
+          attributes: product.selectedVariation.attributes || product.selectedVariation.selectedAttributes,
           stock: product.selectedVariation.stock,
           price: product.selectedVariation.price,
           discountPrice: product.selectedVariation.discountPrice,
@@ -78,17 +78,18 @@ export const CartProvider = ({ children }) => {
       // Build variation description for toast message
       let variationDesc = '';
       if (product.selectedVariation) {
-        const attrs = product.selectedVariation.selectedAttributes || product.selectedVariation.attributes || {};
+        const attrs = product.selectedVariation.attributes || product.selectedVariation.selectedAttributes || {};
         variationDesc = ` (${Object.entries(attrs).map(([k, v]) => `${k}: ${v}`).join(', ')})`;
       }
       
       toast.success(`${quantity} of ${product.name}${variationDesc} added to cart!`);
+      return true;
     } catch (error) {
       toast.error(error.response?.data?.message || 'Failed to add item to cart.');
     }
   };
 
-  const removeFromCart = async (productId) => {
+  const removeFromCart = async (cartItemId) => {
     if (!user) {
       toast.error('Please log in to remove items from cart.');
       return;
@@ -100,7 +101,7 @@ export const CartProvider = ({ children }) => {
           Authorization: `Bearer ${user.token}`,
         },
       };
-      const { data } = await axios.delete(`${API_BASE_URL}/api/users/cart/${productId}`, config);
+      const { data } = await axios.delete(`${API_BASE_URL}/api/users/cart/${cartItemId}`, config);
       setCartItems(data);
       toast.success('Item removed from cart.');
     } catch (error) {
@@ -108,14 +109,14 @@ export const CartProvider = ({ children }) => {
     }
   };
 
-  const updateQuantity = async (productId, newQuantity) => {
+  const updateQuantity = async (cartItemId, newQuantity) => {
     if (!user) {
       toast.error('Please log in to update cart.');
       return;
     }
 
     if (newQuantity <= 0) {
-      removeFromCart(productId);
+      removeFromCart(cartItemId);
       return;
     }
 
@@ -128,7 +129,7 @@ export const CartProvider = ({ children }) => {
       };
       const { data } = await axios.put(
         `${API_BASE_URL}/api/users/cart`,
-        { productId, quantity: newQuantity },
+        { cartItemId, quantity: newQuantity },
         config
       );
       setCartItems(data);

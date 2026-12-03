@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { Link } from 'react-router-dom';
 import { FaXTwitter, FaFacebookF, FaInstagram, FaEnvelope } from 'react-icons/fa6';
 import './Footer.css';
@@ -58,18 +58,6 @@ const brands = [
 ];
 
 const Footer = ({ showBrands = false }) => {
-  const [email, setEmail] = useState('');
-  const [subscribed, setSubscribed] = useState(false);
-
-  const handleSubscribe = (e) => {
-    e.preventDefault();
-    if (email && email.includes('@')) {
-      setSubscribed(true);
-      setEmail('');
-      setTimeout(() => setSubscribed(false), 3000);
-    }
-  };
-
   return (
     <div className="footer-wrapper">
       {/* Featured Brands Section - Only shown on Homepage */}
@@ -99,40 +87,7 @@ const Footer = ({ showBrands = false }) => {
       <section className="footer-cta">
         <h2 className="cta-headline">Confidence in Every Purchase</h2>
         <p className="cta-subtext">
-          Get updates on new arrivals, trusted brands, and special discounts delivered to your inbox.
-        </p>
-        
-        <form className="cta-form" onSubmit={handleSubscribe}>
-          <div className="cta-input-wrapper">
-            <svg 
-              className="cta-mail-icon" 
-              xmlns="http://www.w3.org/2000/svg" 
-              viewBox="0 0 24 24" 
-              fill="none" 
-              stroke="currentColor" 
-              strokeWidth="2" 
-              strokeLinecap="round" 
-              strokeLinejoin="round"
-            >
-              <rect x="2" y="4" width="20" height="16" rx="2"/>
-              <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/>
-            </svg>
-            <input
-              type="email"
-              placeholder="Your email address"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              className="cta-input"
-              required
-            />
-            <button type="submit" className="cta-button">
-              {subscribed ? 'Subscribed!' : 'Subscribe'}
-            </button>
-          </div>
-        </form>
-        
-        <p className="cta-trust-line">
-          We respect your privacy. No spam, unsubscribe anytime.
+          Follow Evolexx on social media for new arrivals and special offers.
         </p>
       </section>
 

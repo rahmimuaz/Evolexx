@@ -16,9 +16,9 @@ router.post('/login', loginAdmin);
 /**
  * @route POST /api/admin/register
  * @desc Register a new admin account
- * @access Public
+ * @access Private/Admin
  */
-router.post('/register', registerAdmin);
+router.post('/register', adminProtect, registerAdmin);
 
 /**
  * @route GET /api/admin/verify-token

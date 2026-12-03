@@ -450,7 +450,7 @@ export const updateProduct = async (req, res) => {
 
     let newImages = [];
     if (req.files && req.files.length > 0) {
-      newImages = req.files.map(file => file.path); // Cloudinary URLs from multer
+      newImages = req.files.filter(file => file.fieldname === 'images').map(file => file.path); // Cloudinary URLs from multer
     }
 
     const updatedImages = [...existingImages, ...newImages];

@@ -43,6 +43,18 @@ A full-stack e-commerce platform for mobile devices and accessories built with t
    npm run dev
    ```
 
+### Database and administrator setup
+
+Order creation uses MongoDB transactions to reserve inventory and save the order together. Use MongoDB Atlas or a replica set (including a single-node replica set for local development); a standalone MongoDB server does not support this checkout flow.
+
+There is no automatic default administrator or public admin registration. For a new database with no administrators, set `BOOTSTRAP_ADMIN_EMAIL`, `BOOTSTRAP_ADMIN_USERNAME`, and `BOOTSTRAP_ADMIN_PASSWORD` (at least 12 characters) in your local environment, then run `npm run bootstrap-admin` from `backend/`. Remove these bootstrap variables afterward. Existing administrators can create accounts through **Customer Management → Add admin** without switching their own session.
+
+Both frontends require `REACT_APP_API_BASE_URL` to point at the backend. Deploy the client and backend changes together: cart updates now use the cart line's `_id` (`cartItemId`) instead of the product ID, so different variations remain independent.
+
+Run backend regression tests with `cd backend && npm test`. Tests use mocked database operations and do not connect to MongoDB or send email. Verify checkout against a test replica set before production deployment.
+
+Card payment is unavailable until a real payment provider is integrated. The footer links to social updates instead of claiming to save newsletter subscriptions.
+
 ### Admin Dashboard Setup
 
 1. Navigate to the admin directory:

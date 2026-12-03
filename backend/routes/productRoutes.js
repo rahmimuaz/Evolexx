@@ -21,7 +21,7 @@ import {
 } from '../controllers/productController.js';
 import { generateSitemap } from '../controllers/sitemapController.js';
 
-import { protect } from '../middleware/authMiddleware.js'; 
+import { protect, adminProtect } from '../middleware/authMiddleware.js';
 
 const router = express.Router();
 
@@ -29,7 +29,7 @@ const router = express.Router();
 
 // Create a new product with image upload (Cloudinary)
 // Using upload.any() to handle both main product images and variation images
-router.post('/', upload.any(), createProduct);
+router.post('/', adminProtect, upload.any(), createProduct);
 
 // Get all products
 router.get('/', getProducts);
@@ -44,7 +44,7 @@ router.get('/search', searchProducts);
 router.get('/sorted', getProductsSorted);
 
 // Update products display order (admin)
-router.put('/order', updateProductsOrder);
+router.put('/order', adminProtect, updateProductsOrder);
 
 // Get products by category
 router.get('/category/:category', getProductsByCategory);
@@ -53,14 +53,14 @@ router.get('/category/:category', getProductsByCategory);
 router.get('/p/:slug', getProductBySlug);
 
 // Admin routes
-router.get('/admin/low-stock', getLowStockProducts);
-router.get('/admin/out-of-stock', getOutOfStockProducts);
+router.get('/admin/low-stock', adminProtect, getLowStockProducts);
+router.get('/admin/out-of-stock', adminProtect, getOutOfStockProducts);
 
 // ============== NEW ARRIVALS ROUTES ==============
 // Get all new arrival products (public)
 router.get('/new-arrivals', getNewArrivals);
 // Update new arrivals order (admin)
-router.put('/new-arrivals/order', updateNewArrivalsOrder);
+router.put('/new-arrivals/order', adminProtect, updateNewArrivalsOrder);
 
 // ============== DYNAMIC :id ROUTES ==============
 
@@ -68,13 +68,13 @@ router.put('/new-arrivals/order', updateNewArrivalsOrder);
 router.get('/:id', getProduct);
 
 // Update a product (with optional image upload)
-router.put('/:id', upload.array('images', 5), updateProduct);
+router.put('/:id', adminProtect, upload.any(), updateProduct);
 
 // Delete a product and its images
-router.delete('/:id', deleteProduct);
+router.delete('/:id', adminProtect, deleteProduct);
 
 // Toggle product as new arrival (admin)
-router.patch('/:id/toggle-new-arrival', toggleNewArrival);
+router.patch('/:id/toggle-new-arrival', adminProtect, toggleNewArrival);
 
 // Add a review to a product (by ID)
 router.post('/:id/reviews', protect, addReview);

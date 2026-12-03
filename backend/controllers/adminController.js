@@ -1,35 +1,6 @@
 // controllers/adminController.js
 import jwt from 'jsonwebtoken';
-import bcrypt from 'bcryptjs';
 import Admin from '../models/Admin.js';
-
-// Function to create default admin if none exists
-const createDefaultAdmin = async () => {
-  try {
-    const adminCount = await Admin.countDocuments();
-    if (adminCount === 0) {
-      // Hash the password manually for the default admin
-      const salt = await bcrypt.genSalt(10);
-      const hashedPassword = await bcrypt.hash('password123', salt);
-      
-      const defaultAdmin = new Admin({
-        username: 'admin',
-        email: 'admin@example.com',
-        password: hashedPassword, // Use the hashed password
-        role: 'super_admin'
-      });
-      await defaultAdmin.save();
-      console.log('Default admin created successfully');
-    } else {
-      console.log('Admin already exists, skipping default admin creation');
-    }
-  } catch (error) {
-    console.error('Error creating default admin:', error);
-  }
-};
-
-// Create default admin on server start
-createDefaultAdmin();
 
 /**
  * @desc Admin login function
@@ -106,7 +77,7 @@ export const loginAdmin = async (req, res) => {
 /**
  * @desc Register new admin
  * @route POST /api/admin/register
- * @access Public
+ * @access Private/Admin
  */
 export const registerAdmin = async (req, res) => {
   const { username, email, password } = req.body;
@@ -139,22 +110,9 @@ export const registerAdmin = async (req, res) => {
 
     await newAdmin.save();
 
-    // Generate JWT token for immediate login
-    const token = jwt.sign(
-      { id: newAdmin._id, email: newAdmin.email, role: newAdmin.role },
-      process.env.JWT_SECRET,
-      { expiresIn: '24h' }
-    );
-
     res.status(201).json({
       message: 'Admin registered successfully!',
-      token,
-      user: {
-        id: newAdmin._id,
-        email: newAdmin.email,
-        username: newAdmin.username,
-        role: newAdmin.role
-      }
+      user: newAdmin.toJSON(),
     });
 
   } catch (error) {

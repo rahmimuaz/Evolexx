@@ -39,7 +39,7 @@ app.use((req, res, next) => {
   const path = req.path;
 
   // No caching for private/user-specific data
-  if (path.startsWith('/api/users') || path.startsWith('/api/orders') || path.startsWith('/api/tobeshipped') || path.startsWith('/api/returns') || path.startsWith('/api/admin') || path.startsWith('/api/upload') || path.startsWith('/api/local-sales')) {
+  if (path.startsWith('/api/products/admin') || path.startsWith('/api/users') || path.startsWith('/api/orders') || path.startsWith('/api/tobeshipped') || path.startsWith('/api/returns') || path.startsWith('/api/admin') || path.startsWith('/api/upload') || path.startsWith('/api/local-sales')) {
     res.set('Cache-Control', 'no-store');
     return next();
   }
@@ -132,22 +132,10 @@ app.use((err, req, res, next) => {
     return res.status(400).json({ message: err.message });
   }
 
-  // Auth errors (expired token, invalid token, not authorized) - return 401
-  const isAuthError =
-    err.message?.includes('Not authorized') ||
-    err.message?.includes('session') ||
-    err.message?.includes('expired') ||
-    err.message?.includes('token') ||
-    err.message?.includes('log in again');
-  if (isAuthError) {
-    return res.status(401).json({
-      message: err.message || 'Session expired. Please log in again.',
-    });
-  }
-
-  res.status(500).json({
-    message: 'Something went wrong!',
-    error: process.env.NODE_ENV === 'development' ? err.message : undefined // Only show full error in development
+  const status = err.statusCode || (res.statusCode >= 400 ? res.statusCode : 500);
+  res.status(status).json({
+    message: status < 500 ? err.message : 'Something went wrong!',
+    ...(process.env.NODE_ENV === 'development' && { error: err.message }),
   });
 });
 

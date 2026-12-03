@@ -1,4 +1,5 @@
 import React from 'react';
+import { getItemPrice, getItemStock } from '../../utils/cartSelection';
 import { useCart } from '../../context/CartContext';
 import { useNavigate } from 'react-router-dom';
 import './Cart.css';
@@ -15,39 +16,15 @@ const Cart = () => {
     if (!item) return;
 
     if (type === 'increment') {
-      updateQuantity(item.product._id, item.quantity + 1, item.selectedVariation);
+      updateQuantity(item._id, item.quantity + 1);
     } else if (type === 'decrement' && item.quantity > 1) {
-      updateQuantity(item.product._id, item.quantity - 1, item.selectedVariation);
+      updateQuantity(item._id, item.quantity - 1);
     }
   };
 
   // Filter out invalid cart items (where product is null)
   const validCartItems = cartItems.filter(item => item.product);
   
-  // Helper to get item price (variation price or product price)
-  const getItemPrice = (item) => {
-    if (item.product?.hasVariations && item.selectedVariation) {
-      // Use variation price directly from selectedVariation
-      if (item.selectedVariation.discountPrice) {
-        return item.selectedVariation.discountPrice;
-      }
-      if (item.selectedVariation.price) {
-        return item.selectedVariation.price;
-      }
-      // Fallback: try to find matching variation in product
-      const matchingVariation = item.product.variations?.find(v => {
-        if (!v.attributes || !item.selectedVariation.attributes) return false;
-        return Object.keys(item.selectedVariation.attributes).every(key => 
-          v.attributes[key] === item.selectedVariation.attributes[key]
-      );
-      });
-      if (matchingVariation) {
-        return matchingVariation.discountPrice || matchingVariation.price || item.product.price || 0;
-      }
-    }
-    return item.product?.discountPrice || item.product?.price || 0;
-  };
-
   // Calculate subtotal using variation price or product price
   const subtotal = validCartItems.reduce(
     (acc, item) => {
@@ -73,23 +50,7 @@ const Cart = () => {
     e.target.nextSibling.style.display = 'flex';
   };
 
-  const anyOutOfStock = validCartItems.some(item => {
-    if (item.product?.hasVariations && item.selectedVariation) {
-      // Use variation stock directly from selectedVariation
-      if (item.selectedVariation.stock !== undefined) {
-        return item.selectedVariation.stock <= 0;
-      }
-      // Fallback: try to find matching variation in product
-      const matchingVariation = item.product.variations?.find(v => {
-        if (!v.attributes || !item.selectedVariation.attributes) return false;
-        return Object.keys(item.selectedVariation.attributes).every(key => 
-          v.attributes[key] === item.selectedVariation.attributes[key]
-      );
-      });
-      return (matchingVariation?.stock || 0) <= 0;
-    }
-    return (item.product?.stock || 0) <= 0;
-  });
+  const anyOutOfStock = validCartItems.some(item => getItemStock(item) < item.quantity);
 
   return (
     <div className="cart">
@@ -177,31 +138,13 @@ const Cart = () => {
                           aria-label="Increase quantity"
                         >+</button>
                         <button
-                          onClick={() => removeFromCart(item.product._id, item.selectedVariation)}
+                          onClick={() => removeFromCart(item._id)}
                           className="remove-btn"
                         >Remove</button>
                       </div>
                     </div>
                     {(() => {
-                      let stock = 0;
-                      if (item.product?.hasVariations && item.selectedVariation) {
-                        // Use variation stock directly from selectedVariation
-                        if (item.selectedVariation.stock !== undefined) {
-                          stock = item.selectedVariation.stock;
-                        } else {
-                          // Fallback: try to find matching variation in product
-                          const matchingVariation = item.product.variations?.find(v => {
-                            if (!v.attributes || !item.selectedVariation.attributes) return false;
-                            return Object.keys(item.selectedVariation.attributes).every(key => 
-                              v.attributes[key] === item.selectedVariation.attributes[key]
-                            );
-                          });
-                          stock = matchingVariation?.stock || 0;
-                        }
-                      } else {
-                        stock = item.product?.stock || 0;
-                      }
-                      
+                      const stock = getItemStock(item);
                       return stock <= 0 ? (
                         <p className="cart-out-of-stock" style={{ color: 'red', fontWeight: 'bold' }}>
                           Out of Stock

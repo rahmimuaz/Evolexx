@@ -1,5 +1,6 @@
+import { Link } from 'react-router-dom';
 import React, { useEffect, useState } from 'react';
-import axios from 'axios';
+import axios from '../../utils/api';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faUsers } from '@fortawesome/free-solid-svg-icons';
 
@@ -77,6 +78,7 @@ const UserList = () => {
       <div className="mb-5">
         <h1 className="page-title"><FontAwesomeIcon icon={faUsers} /> Customer Management</h1>
         <p className="page-subtitle">View and manage all registered users</p>
+        <Link to="/register" className="btn btn-primary">Add admin</Link>
       </div>
 
       {/* Stats */}

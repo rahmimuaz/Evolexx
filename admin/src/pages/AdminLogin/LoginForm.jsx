@@ -103,12 +103,7 @@ const LoginForm = () => {
           </div>
         </form>
         
-        {/* Debug info */}
-        <div style={{ marginTop: '1rem', fontSize: '0.8rem', color: '#666' }}>
-          <p>Default admin credentials:</p>
-          <p>Email: admin@example.com</p>
-          <p>Password: password123</p>
-        </div>
+
       </div>
     </div>
   );

@@ -11,7 +11,7 @@ const RegisterForm = () => {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
-  const { login } = useAuth();
+  const { token } = useAuth();
   const navigate = useNavigate();
 
   // Define the API base URL from environment variables
@@ -34,6 +34,7 @@ const RegisterForm = () => {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify({ username, email, password }),
       });
@@ -41,8 +42,8 @@ const RegisterForm = () => {
       const data = await response.json();
 
       if (response.ok) {
-        login(data.token);
-        navigate('/');
+        alert('Admin account created successfully.');
+        navigate('/admin/users');
       } else {
         setError(data.message || 'Registration failed. Please try again.');
       }
@@ -139,9 +140,9 @@ const RegisterForm = () => {
           </div>
         </form>
         <p className="login-link-text">
-          Already have an account?{' '}
-          <Link to="/login" className="login-link">
-            Login here
+          Return to{' '}
+          <Link to="/admin/users" className="login-link">
+            User management
           </Link>
         </p>
       </div>

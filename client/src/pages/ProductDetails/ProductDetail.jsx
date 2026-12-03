@@ -617,7 +617,7 @@ const ProductDetail = () => {
     return `This combination (${selectedAttrs}) is not available. Please select a different combination.`;
   };
 
-  const handleAddToCart = () => {
+  const handleAddToCart = async () => {
     if (!user) {
       setLoginModalOpen(true);
       return;
@@ -700,12 +700,11 @@ const ProductDetail = () => {
         selectedColor,
         selectedVariation: variationForCart
       };
-      addToCart(productToAdd, quantity);
-      navigate('/cart');
+      if (await addToCart(productToAdd, quantity)) navigate('/cart');
     }
   };
 
-  const handleBuyNow = () => {
+  const handleBuyNow = async () => {
     if (!user) {
       setLoginModalOpen(true);
       return;
@@ -788,8 +787,7 @@ const ProductDetail = () => {
         selectedColor,
         selectedVariation: variationForCart
       };
-      addToCart(productToAdd, quantity);
-      navigate('/checkout');
+      if (await addToCart(productToAdd, quantity)) navigate('/checkout');
     }
   };
 

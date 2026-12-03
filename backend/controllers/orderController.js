@@ -1,3 +1,5 @@
+import mongoose from 'mongoose';
+import { badRequest, resolveSelection } from '../utils/productSelection.js';
 import Order from '../models/Order.js';
 import User from '../models/userModel.js';
 import ToBeShipped from '../models/ToBeShipped.js'; // Import the ToBeShipped model
@@ -108,6 +110,10 @@ export const getOrderById = asyncHandler(async (req, res) => {
     throw new Error('Order not found');
   }
 
+  if (req.userType !== 'admin' && String(order.user?._id) !== String(req.user._id)) {
+    return res.status(403).json({ message: 'Not authorized to view this order.' });
+  }
+
   // Serialize order to convert Map objects to plain objects
   const serializedOrder = {
     ...order,
@@ -121,295 +127,83 @@ export const getOrderById = asyncHandler(async (req, res) => {
 // @route   POST /api/orders
 // @access  Private
 export const createOrder = asyncHandler(async (req, res) => {
-  const { shippingAddress, paymentMethod, bankTransferProof, orderItems, totalPrice } = req.body;
-
-  // Debug: Log the received data
-  console.log('Create Order Request Body:', {
-    paymentMethod,
-    bankTransferProof,
-    hasProof: !!bankTransferProof,
-    proofType: typeof bankTransferProof,
-    orderItems: orderItems ? orderItems.length : 'not provided',
-    totalPrice
-  });
-
-  if (!shippingAddress || !paymentMethod) {
-    res.status(400);
-    throw new Error('Missing required fields: shippingAddress and paymentMethod are required');
+  const { shippingAddress, paymentMethod, bankTransferProof, orderItems } = req.body;
+  if (!shippingAddress || !['cod', 'bank_transfer'].includes(paymentMethod)) {
+    throw badRequest('A shipping address and supported payment method are required.');
   }
-
   const requiredAddressFields = ['fullName', 'email', 'address', 'city', 'postalCode', 'phone'];
-  const missingFields = requiredAddressFields.filter(field => !shippingAddress[field]);
-
-  if (missingFields.length > 0) {
-    res.status(400);
-    throw new Error(`Missing required shipping address fields: ${missingFields.join(', ')}`);
+  if (requiredAddressFields.some(field => typeof shippingAddress[field] !== 'string' || !shippingAddress[field].trim())) {
+    throw badRequest('Please complete all shipping address fields.');
+  }
+  if (paymentMethod === 'bank_transfer' && (typeof bankTransferProof !== 'string' || !bankTransferProof.startsWith('https://'))) {
+    throw badRequest('Bank transfer proof is required.');
+  }
+  if (orderItems !== undefined && (!Array.isArray(orderItems) || orderItems.length === 0)) {
+    throw badRequest('Order items must be a non-empty array.');
   }
 
-  const user = await User.findById(req.user._id);
-  if (!user) {
-    res.status(404);
-    throw new Error('User not found');
-  }
-
+  let order;
   let finalOrderItems;
   let finalTotalPrice;
-
-  // Fetch product details for orderItems
-  let productMap = new Map();
-  
-  if (orderItems && orderItems.length > 0) {
-    // Fetch all products at once for better performance
-    const productIds = orderItems.map(item => item.product);
-    const products = await Product.find({ _id: { $in: productIds } });
-    productMap = new Map(products.map(p => [p._id.toString(), p]));
-    
-    // Build finalOrderItems using fetched products
-    finalOrderItems = orderItems.map((item) => {
-      const product = productMap.get(item.product.toString());
-      if (!product) {
-        res.status(400);
-        throw new Error(`Product not found: ${item.product}`);
-      }
-      // Use price from request (which includes discountPrice if available), but validate it's not higher than regular price
-      const requestedPrice = item.price || product.price;
-      const finalPrice = requestedPrice <= product.price ? requestedPrice : product.price;
-      
-      const orderItem = {
-        product: item.product,
-        quantity: item.quantity,
-        price: finalPrice, // Use price from request (discountPrice if available), validated against product.price
-        name: product.name, // Copy product name
-        image: product.images && product.images.length > 0 ? product.images[0] : '', // Default to main image
-        selectedColor: item.selectedColor || '' // Copy selected color if present
-      };
-      
-      // If variation exists, use variation image instead of main image, and store variation details
-      if (item.selectedVariation) {
-        // Convert Map to object if needed
-        let attrs = {};
-        if (item.selectedVariation.attributes) {
-          if (item.selectedVariation.attributes instanceof Map) {
-            for (const [key, value] of item.selectedVariation.attributes.entries()) {
-              attrs[key] = value;
-            }
-          } else {
-            attrs = item.selectedVariation.attributes;
-          }
+  const session = await mongoose.startSession();
+  try {
+    // Reserving stock and creating the order succeed or roll back together.
+    await session.withTransaction(async () => {
+      const user = await User.findById(req.user._id).session(session);
+      if (!user) throw badRequest('User not found.');
+      const requestedItems = orderItems || user.cart;
+      if (!requestedItems.length) throw badRequest('No items in cart.');
+      finalOrderItems = [];
+      for (const item of requestedItems) {
+        const product = await Product.findById(item.product).session(session);
+        const selection = resolveSelection(product, item.selectedVariation, item.quantity);
+        finalOrderItems.push({
+          product: product._id,
+          name: product.name,
+          image: selection.selectedVariation?.images?.[0] || product.images?.[0] || '',
+          quantity: item.quantity,
+          price: selection.price,
+          selectedVariation: selection.selectedVariation,
+        });
+        // Read and update sequentially so duplicate items cannot oversell stock.
+        if (selection.variation) {
+          selection.variation.stock -= item.quantity;
+          product.stock = product.variations.reduce((sum, v) => sum + v.stock, 0);
+        } else {
+          product.stock -= item.quantity;
         }
-        
-        orderItem.selectedVariation = {
-          attributes: new Map(Object.entries(attrs)),
-          stock: item.selectedVariation.stock,
-          price: item.selectedVariation.price,
-          discountPrice: item.selectedVariation.discountPrice,
-          images: item.selectedVariation.images || [] // Store variation images
-        };
-        
-        // Use variation image if available, otherwise fallback to main image
-        if (item.selectedVariation.images && item.selectedVariation.images.length > 0) {
-          orderItem.image = item.selectedVariation.images[0];
-        }
+        await product.save({ session });
       }
-      
-      return orderItem;
-    });
-    finalTotalPrice = finalOrderItems.reduce((acc, item) => acc + (item.price * item.quantity), 0);
-    console.log('Using orderItems from request body (with product details fetched)');
-  } else {
-    // Fallback to cart items
-    const userWithCart = await User.findById(req.user._id).populate('cart.product');
-    if (!userWithCart.cart || userWithCart.cart.length === 0) {
-      res.status(400);
-      throw new Error('No items in cart');
-    }
-
-    // Build product map from cart items for inventory check
-    userWithCart.cart.forEach(item => {
-      if (item.product) {
-        productMap.set(item.product._id.toString(), item.product);
+      finalTotalPrice = finalOrderItems.reduce((sum, item) => sum + item.price * item.quantity, 0);
+      const orderNumber = await Order.generateOrderNumber();
+      [order] = await Order.create([{
+        orderNumber, user: user._id, orderItems: finalOrderItems,
+        shippingAddress, paymentMethod, totalPrice: finalTotalPrice,
+        ...(paymentMethod === 'bank_transfer' && { bankTransferProof }),
+      }], { session });
+      if (!orderItems) {
+        user.cart = [];
+        await user.save({ session });
       }
     });
-
-    finalOrderItems = userWithCart.cart.map(item => {
-      const orderItem = {
-        product: item.product._id,
-        quantity: item.quantity,
-        price: item.product.price,
-        name: item.product.name, // Copy product name from populated cart item
-        image: item.product.images && item.product.images.length > 0 ? item.product.images[0] : '', // Default to main image
-        selectedColor: item.selectedColor || '' // Copy selected color if present in cart item
-      };
-      
-      // Include selected variation if present
-      if (item.selectedVariation) {
-        // Convert Map to object if needed
-        let attrs = {};
-        if (item.selectedVariation.attributes) {
-          if (item.selectedVariation.attributes instanceof Map) {
-            for (const [key, value] of item.selectedVariation.attributes.entries()) {
-              attrs[key] = value;
-            }
-          } else {
-            attrs = item.selectedVariation.attributes;
-          }
-        }
-        
-        orderItem.selectedVariation = {
-          attributes: new Map(Object.entries(attrs)),
-          stock: item.selectedVariation.stock,
-          price: item.selectedVariation.price,
-          discountPrice: item.selectedVariation.discountPrice,
-          images: item.selectedVariation.images || [] // Store variation images
-        };
-        
-        // Use variation price if available, otherwise use product price
-        if (item.selectedVariation.price) {
-          orderItem.price = item.selectedVariation.price;
-        } else if (item.selectedVariation.discountPrice) {
-          orderItem.price = item.selectedVariation.discountPrice;
-        }
-        
-        // Use variation image if available, otherwise fallback to main image
-        if (item.selectedVariation.images && item.selectedVariation.images.length > 0) {
-          orderItem.image = item.selectedVariation.images[0];
-        }
-      }
-      
-      return orderItem;
-    });
-    finalTotalPrice = finalOrderItems.reduce((acc, item) => acc + item.price * item.quantity, 0);
-    console.log('Using cart items as fallback (with product details from populated cart)');
+  } finally {
+    await session.endSession();
   }
 
-  // Inventory check using already-fetched products (no additional DB query)
-  for (const item of finalOrderItems) {
-    const product = productMap.get(item.product.toString());
-    if (!product) {
-      res.status(400);
-      throw new Error(`Product not found: ${item.product}`);
-    }
-    
-    // Check stock for variations or regular product
-    if (item.selectedVariation && product.hasVariations && product.variations) {
-      // Find matching variation
-      const matchingVariation = product.variations.find(v => {
-        if (!v.attributes) return false;
-        const vAttrs = v.attributes instanceof Map 
-          ? Object.fromEntries(v.attributes.entries())
-          : v.attributes;
-        const itemAttrs = item.selectedVariation.attributes instanceof Map
-          ? Object.fromEntries(item.selectedVariation.attributes.entries())
-          : item.selectedVariation.attributes;
-        
-        return Object.keys(vAttrs).every(key => vAttrs[key] === itemAttrs[key]);
-      });
-      
-      if (!matchingVariation) {
-        res.status(400);
-        throw new Error(`Variation not found for product: ${product.name}`);
-      }
-      
-      if (matchingVariation.stock < item.quantity) {
-        res.status(400);
-        const attrsDesc = Object.entries(matchingVariation.attributes instanceof Map 
-          ? Object.fromEntries(matchingVariation.attributes.entries())
-          : matchingVariation.attributes).map(([k, v]) => `${k}: ${v}`).join(', ');
-        throw new Error(`Insufficient stock for ${product.name} (${attrsDesc}). Available: ${matchingVariation.stock}, Requested: ${item.quantity}`);
-      }
-    } else {
-      // Regular product stock check
-    if (product.stock < item.quantity) {
-      res.status(400);
-      throw new Error(`Insufficient stock for product: ${product.name}`);
-      }
-    }
-  }
-  
-  // Deduct stock in parallel for better performance
-  const stockUpdatePromises = finalOrderItems.map(async (item) => {
-    const product = await Product.findById(item.product);
-    if (!product) return null;
-    
-    if (item.selectedVariation && product.hasVariations && product.variations) {
-      // Update variation stock
-      const variationIndex = product.variations.findIndex(v => {
-        if (!v.attributes) return false;
-        const vAttrs = v.attributes instanceof Map 
-          ? Object.fromEntries(v.attributes.entries())
-          : v.attributes;
-        const itemAttrs = item.selectedVariation.attributes instanceof Map
-          ? Object.fromEntries(item.selectedVariation.attributes.entries())
-          : item.selectedVariation.attributes;
-        
-        return Object.keys(vAttrs).every(key => vAttrs[key] === itemAttrs[key]);
-      });
-      
-      if (variationIndex !== -1) {
-        product.variations[variationIndex].stock -= item.quantity;
-        // Recalculate total stock
-        product.stock = product.variations.reduce((sum, v) => sum + (v.stock || 0), 0);
-        await product.save();
-      }
-    } else {
-      // Regular product stock update
-      await Product.findByIdAndUpdate(
-      item.product,
-      { $inc: { stock: -item.quantity } },
-      { new: true }
-    );
-    }
-    
-    return product;
-  });
-  
-  const updatedProducts = await Promise.all(stockUpdatePromises);
-  
-  // Check for low stock and send alert emails asynchronously
   const alertEmail = process.env.ALERT_EMAIL_USER || process.env.EMAIL_USER;
-  updatedProducts.forEach((updatedProduct) => {
-    if (updatedProduct && updatedProduct.stock > 0 && updatedProduct.stock < 5 && alertEmail) {
-      sendEmail(
-        alertEmail,
-        `⚠️ Low Stock Alert — ${updatedProduct.name}`,
-        `<div style="font-family:Arial,sans-serif;max-width:500px;margin:auto;border:1px solid #fbbf24;border-radius:8px;overflow:hidden;">
-          <div style="background:#fbbf24;padding:14px 20px;"><h3 style="margin:0;color:#333;">Low Stock Alert</h3></div>
-          <div style="padding:20px;">
-            <p style="margin:0 0 8px;"><strong>${updatedProduct.name}</strong></p>
-            <p style="margin:0;color:#dc2626;font-size:18px;font-weight:700;">Only ${updatedProduct.stock} left in stock</p>
-          </div>
-        </div>`
-      ).catch(err => console.error('Failed to send low stock alert email:', err));
+  if (alertEmail) {
+    for (const productId of new Set(finalOrderItems.map(item => String(item.product)))) {
+      Product.findById(productId).then(product => {
+        if (product && product.stock > 0 && product.stock < 5) {
+          return sendEmail(alertEmail, 'Low stock alert',
+            `<p>Product ${product.productId} has ${product.stock} items remaining.</p>`);
+        }
+      }).catch(err => console.error('Low stock notification failed:', err.message));
     }
-  });
+  }
 
   try {
-    const orderNumber = await Order.generateOrderNumber(); // Assuming this is a static method on Order model
-
-    const orderData = {
-      orderNumber,
-      user: req.user._id,
-      orderItems: finalOrderItems, // Use the enriched finalOrderItems
-      shippingAddress,
-      paymentMethod,
-      totalPrice: finalTotalPrice,
-    };
-
-    if (bankTransferProof && paymentMethod === 'bank_transfer') {
-      orderData.bankTransferProof = bankTransferProof;
-      console.log('Adding bankTransferProof to order:', bankTransferProof);
-    } else {
-      console.log('Not adding bankTransferProof:', {
-        hasProof: !!bankTransferProof,
-        paymentMethod,
-        condition: bankTransferProof && paymentMethod === 'bank_transfer'
-      });
-    }
-
-    console.log('Final order data:', orderData);
-
-    const order = await Order.create(orderData);
-
+    const orderNumber = order.orderNumber;
     // Build order items HTML for emails
     const orderItemsHtml = finalOrderItems.map(item => {
       const itemName = item.name || 'Product';
@@ -533,12 +327,6 @@ export const createOrder = asyncHandler(async (req, res) => {
       </div>`
     ).catch(err => console.error('Failed to send order confirmation email:', err));
 
-
-    // Clear cart only if we used cart items (i.e., orderItems were not provided in request body)
-    if (!req.body.orderItems || req.body.orderItems.length === 0) {
-      user.cart = [];
-      await user.save();
-    }
 
     const populatedOrder = await Order.findById(order._id)
       .populate('user', 'name email')

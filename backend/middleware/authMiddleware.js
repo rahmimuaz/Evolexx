@@ -23,7 +23,7 @@ export const protect = asyncHandler(async (req, res, next) => {
       if (decoded.role === 'admin' || decoded.role === 'super_admin') {
         // Fetch the admin from database
         const admin = await Admin.findById(decoded.id).select('-password');
-        if (!admin) {
+        if (!admin || !admin.isActive) {
           res.status(401);
           throw new Error('Not authorized, admin not found');
         }
@@ -77,7 +77,7 @@ export const adminProtect = asyncHandler(async (req, res, next) => {
       if (decoded.role === 'admin' || decoded.role === 'super_admin') {
         // Fetch the admin from database
         const admin = await Admin.findById(decoded.id).select('-password');
-        if (!admin) {
+        if (!admin || !admin.isActive) {
           res.status(401);
           throw new Error('Not authorized, admin not found');
         }
