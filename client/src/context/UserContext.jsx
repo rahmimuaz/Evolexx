@@ -1,5 +1,5 @@
 import React, { createContext, useState, useContext, useEffect } from 'react';
-import axios from 'axios';
+import axios from '../utils/api.js';
 import { toast } from 'react-toastify';
 
 const UserContext = createContext();
@@ -12,11 +12,9 @@ export const UserProvider = ({ children }) => {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    const userInfo = localStorage.getItem('userInfo');
-    if (userInfo) {
-      setUser(JSON.parse(userInfo));
-    }
-    setLoading(false);
+    localStorage.removeItem('userInfo'); // Discard legacy bearer credentials.
+    axios.get(`${API_BASE_URL}/api/users/me`).then(({ data }) => setUser(data))
+      .catch(() => setUser(null)).finally(() => setLoading(false));
   }, []);
 
   // Set up axios interceptor to handle session expiration (401 Unauthorized)
@@ -52,6 +50,7 @@ export const UserProvider = ({ children }) => {
         { email, password },
         { headers: { 'Content-Type': 'application/json' } }
       );
+      if (data.requiresVerification) return data;
       localStorage.setItem('userInfo', JSON.stringify(data));
       setUser(data);
       toast.success('Login successful!');
@@ -69,6 +68,7 @@ export const UserProvider = ({ children }) => {
         { name, email, password },
         { headers: { 'Content-Type': 'application/json' } }
       );
+      if (data.requiresVerification) return data;
       localStorage.setItem('userInfo', JSON.stringify(data));
       setUser(data);
       toast.success('Registration successful!');
@@ -79,7 +79,9 @@ export const UserProvider = ({ children }) => {
     }
   };
 
-  const logout = (silent = false) => {
+  const logout = async (silent = false) => {
+    try { await axios.post(`${API_BASE_URL}/api/users/logout`); }
+    catch { toast.error('Could not log out. Please try again.'); return false; }
     localStorage.removeItem('userInfo');
     setUser(null);
     if (!silent) {
@@ -97,8 +99,14 @@ export const UserProvider = ({ children }) => {
     setUser(userData);
   };
 
+  const verifyEmail = async (email, challengeId, code) => {
+    const { data } = await axios.post(`${API_BASE_URL}/api/users/verify-email`, { email, challengeId, code });
+    setUserState(data);
+    return data;
+  };
+
   return (
-    <UserContext.Provider value={{ user, loading, login, register, logout, getAuthToken, setUser: setUserState }}>
+    <UserContext.Provider value={{ user, loading, login, register, verifyEmail, logout, getAuthToken, setUser: setUserState }}>
       {!loading && children}
     </UserContext.Provider>
   );

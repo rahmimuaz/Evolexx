@@ -1,6 +1,6 @@
 // ProductDetail.jsx - Redesigned modern product page
 import React, { useState, useEffect } from 'react';
-import axios from 'axios';
+import axios from '../../utils/api.js';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { useCart } from '../../context/CartContext';
 import './ProductDetail.css';

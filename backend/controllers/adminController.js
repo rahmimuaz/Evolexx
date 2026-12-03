@@ -1,5 +1,7 @@
 // controllers/adminController.js
-import jwt from 'jsonwebtoken';
+import { issueSession } from '../services/sessions.js';
+import { sendChallenge, verifyChallenge } from '../services/challenges.js';
+import { email as validateEmail, password as validatePassword, text, loginPassword } from '../utils/validation.js';
 import Admin from '../models/Admin.js';
 
 /**
@@ -8,53 +10,44 @@ import Admin from '../models/Admin.js';
  * @access Public
  */
 export const loginAdmin = async (req, res) => {
-  const { email, password } = req.body;
+  let email, password;
+  try { email = validateEmail(req.body.email); password = loginPassword(req.body.password); }
+  catch (error) { return res.status(400).json({ message: error.message }); }
 
-  console.log('Login attempt for email:', email);
 
   // Basic request body validation
   if (!email || !password) {
-    console.log('Missing email or password');
     return res.status(400).json({ message: 'Please enter both email and password.' });
   }
 
   try {
     // Find admin by email
     const admin = await Admin.findOne({ email: email.toLowerCase() });
-    console.log('Admin found:', admin ? 'Yes' : 'No');
 
     if (!admin) {
-      console.log('No admin found with email:', email);
       return res.status(401).json({ message: 'Invalid credentials.' });
     }
 
     // Check if admin is active
     if (!admin.isActive) {
-      console.log('Admin account is inactive');
       return res.status(401).json({ message: 'Account is deactivated. Please contact support.' });
     }
 
     // Compare the provided password with the hashed password
     const isMatch = await admin.comparePassword(password);
-    console.log('Password match:', isMatch);
 
     if (!isMatch) {
-      console.log('Password does not match');
       return res.status(401).json({ message: 'Invalid credentials.' });
     }
 
-    // Update last login
+    if (!req.body.challengeId || !req.body.code) {
+      const challengeId = await sendChallenge(admin, 'admin-login');
+      return res.json({ requiresOtp: true, challengeId, message: 'Enter the verification code sent to your email.' });
+    }
+    await verifyChallenge(req.body.challengeId, req.body.code, admin._id, 'admin-login');
     admin.lastLogin = new Date();
     await admin.save();
-
-    // Generate JWT token
-    const token = jwt.sign(
-      { id: admin._id, email: admin.email, role: admin.role },
-      process.env.JWT_SECRET,
-      { expiresIn: '24h' }
-    );
-
-    console.log('Login successful for admin:', admin.email);
+    const token = await issueSession(res, admin, 'admin');
 
     // Send success response with token and admin info
     res.status(200).json({
@@ -70,7 +63,7 @@ export const loginAdmin = async (req, res) => {
 
   } catch (error) {
     console.error('Error during admin login:', error);
-    res.status(500).json({ message: 'Server error during login process.' });
+    res.status(error.statusCode || 500).json({ message: error.statusCode ? error.message : 'Login unavailable.' });
   }
 };
 
@@ -80,7 +73,9 @@ export const loginAdmin = async (req, res) => {
  * @access Private/Admin
  */
 export const registerAdmin = async (req, res) => {
-  const { username, email, password } = req.body;
+  let username, email, password;
+  try { username = text(req.body.username, 'username', 100); email = validateEmail(req.body.email); password = validatePassword(req.body.password); }
+  catch (error) { return res.status(400).json({ message: error.message }); }
 
   // Basic request body validation
   if (!username || !email || !password) {

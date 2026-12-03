@@ -6,12 +6,14 @@ import './Register.css';
 
 const Register = ({ asModal = false, onSuccess, onSwitchLogin }) => {
   const [name, setName] = useState('');
+  const [challengeId, setChallengeId] = useState('');
+  const [code, setCode] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [errors, setErrors] = useState({});
   const navigate = useNavigate();
-  const { register } = useUser();
+  const { register, verifyEmail } = useUser();
 
   const validateForm = () => {
     const newErrors = {};
@@ -25,9 +27,9 @@ const Register = ({ asModal = false, onSuccess, onSwitchLogin }) => {
       newErrors.email = 'Invalid email format';
     }
 
-    const passwordRegex = /^(?=.*[0-9])(?=.*[!@#$%^&*])[A-Za-z\d!@#$%^&*]{8,}$/;
+    const passwordRegex = /^[\s\S]{12,72}$/;
     if (!passwordRegex.test(password)) {
-      newErrors.password = 'Password must be at least 8 characters, include a number and a special character';
+      newErrors.password = 'Password must contain 12–72 characters';
     }
 
     if (password !== confirmPassword) {
@@ -48,7 +50,8 @@ const Register = ({ asModal = false, onSuccess, onSwitchLogin }) => {
 
     setErrors({});
     try {
-      await register(name, email, password);
+      const result = challengeId ? await verifyEmail(email, challengeId, code) : await register(name, email, password);
+      if (result.requiresVerification) { setChallengeId(result.challengeId); return; }
       if (onSuccess) onSuccess();
       else navigate('/');
     } catch (error) {
@@ -58,6 +61,7 @@ const Register = ({ asModal = false, onSuccess, onSwitchLogin }) => {
 
   const renderForm = () => (
     <form onSubmit={submitHandler}>
+      {challengeId && <div className="form-group"><label htmlFor="verification-code">Enter the code sent to your email</label><input id="verification-code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} value={code} onChange={e => setCode(e.target.value)} required /></div>}
       <div className="form-group">
         <label htmlFor="name" className="form-label">Name</label>
         <input

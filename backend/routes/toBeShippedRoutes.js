@@ -54,7 +54,7 @@ router.patch('/:id/status', protect, admin, async (req, res) => {
     res.status(200).json(serialized);
   } catch (error) {
     console.error('[toBeShippedRoutes] Error updating status:', error);
-    res.status(500).json({ message: 'Error updating order status: ' + error.message });
+    res.status(500).json({ message: 'Request could not be completed.' });
   }
 });
 
@@ -83,7 +83,7 @@ router.get('/list', protect, admin, async (req, res) => {
     res.status(200).json(serializedList);
   } catch (error) {
     console.error('[toBeShippedRoutes] Error fetching to-be-shipped list:', error);
-    res.status(500).json({ message: 'Error fetching to-be-shipped list: ' + error.message });
+    res.status(500).json({ message: 'Request could not be completed.' });
   }
 });
 

@@ -61,6 +61,7 @@ const BankTransferModal = ({ onClose, onSubmit }) => {
       formData.append('proof', selectedFile);
 
       const response = await fetch(`${API_BASE_URL}/api/upload/bank-transfer-proof`, {
+          credentials: 'include',
         method: 'POST',
         headers: {
           'Authorization': `Bearer ${user.token}`,

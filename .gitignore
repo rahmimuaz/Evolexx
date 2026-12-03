@@ -74,3 +74,8 @@ temp/
 largefolder/
 client/node_modules/
 .vercel
+
+.env.*
+!.env.example
+playwright-report/
+test-results/

@@ -1,33 +1,13 @@
 import React, { useEffect, useState, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import './Homepage.css';
-import axios from 'axios';
+import axios from '../../utils/api.js';
 import { FaSlidersH } from 'react-icons/fa';
 import Footer from '../../components/Footer/Footer';
 import WhatsAppButton from '../../components/WhatsAppButton/WhatsAppButton';
 
 
-// Get API base URL - check environment variable first, then try to infer from current location
-const getApiBaseUrl = () => {
-  // First, try environment variable
-  if (process.env.REACT_APP_API_BASE_URL) {
-    return process.env.REACT_APP_API_BASE_URL;
-  }
-  
-  // For localhost development, use default backend URL if not set
-  if (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') {
-    return 'http://localhost:5001';
-  }
-  
-  // If on Vercel or production, you should set REACT_APP_API_BASE_URL in environment variables
-  // For example: https://your-backend.railway.app or https://your-backend.herokuapp.com
-  
-  // Fallback: return empty string (will not fetch video settings, video will be hidden)
-      // REACT_APP_API_BASE_URL is not set - video settings will not be loaded
-  return '';
-};
-
-const API_BASE_URL = getApiBaseUrl();
+const API_BASE_URL = '';
 
 const Homepage = () => {
   const [products, setProducts] = useState([]);
@@ -116,10 +96,6 @@ const Homepage = () => {
   }, []);
 
   const fetchHeroVideoSettings = async () => {
-    if (!API_BASE_URL) {
-      setHeroLoading(false);
-      return;
-    }
 
     // Check sessionStorage cache first (avoids API call on repeat visits)
     try {

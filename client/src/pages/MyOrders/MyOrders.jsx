@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import axios from 'axios';
+import axios from '../../utils/api.js';
 import { useUser } from '../../context/UserContext';
 import { Link } from 'react-router-dom';
 import { FaBox, FaTruck, FaSearch, FaCalendarAlt, FaCheck, FaUndo } from 'react-icons/fa';

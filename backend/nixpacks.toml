@@ -1,8 +1,8 @@
 [phases.setup]
-nixPkgs = ["nodejs_18"]
+nixPkgs = ["nodejs_24"]
 
-[phases.build]
-cmds = ["npm install"]
+[phases.install]
+cmds = ["npm ci --omit=dev"]
 
-[phases.start]
+[start]
 cmd = "npm start"

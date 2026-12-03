@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useCart } from '../../context/CartContext';
 import { useUser } from '../../context/UserContext';
 import { useNavigate } from 'react-router-dom';
-import axios from 'axios';
+import axios from '../../utils/api.js';
 import { toast } from 'react-toastify';
 import { FaMoneyBillWave, FaCreditCard, FaUniversity, FaCheck } from 'react-icons/fa';
 import BankTransferModal from '../Payment/BankTransferModal';

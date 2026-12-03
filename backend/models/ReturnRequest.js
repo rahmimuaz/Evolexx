@@ -29,6 +29,7 @@ const returnRequestSchema = mongoose.Schema(
     },
     items: [
       {
+        orderItemIndex: { type: Number, min: 0 },
         product: { type: mongoose.Schema.Types.ObjectId, ref: 'Product', required: true },
         name: { type: String, required: true },
         quantity: { type: Number, required: true },

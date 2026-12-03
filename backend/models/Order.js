@@ -1,8 +1,12 @@
+import { randomBytes } from 'node:crypto';
 // Order.js Modal
 import mongoose from 'mongoose';
 
 const orderSchema = mongoose.Schema(
   {
+    securityRevision: { type: Number, default: 0 },
+    stockRestored: { type: Boolean, default: false },
+    reserveExpiresAt: { type: Date, index: true, default: () => new Date(Date.now() + 24 * 3600000) },
     orderNumber: {
       type: String,
       required: true,
@@ -88,25 +92,8 @@ const orderSchema = mongoose.Schema(
   }
 );
 
-// Static method to generate unique order number with retry
-orderSchema.statics.generateOrderNumber = async function () {
-  let orderNumber;
-  let exists = true;
-  let attempts = 0;
-
-  while (exists && attempts < 5) {
-    const randomNum = Math.floor(1000 + Math.random() * 9000); // 4-digit random number
-    orderNumber = `OID-${randomNum}`;
-    exists = await this.exists({ orderNumber });
-    attempts++;
-  }
-
-  if (exists) {
-    throw new Error('Failed to generate unique order number');
-  }
-
-  return orderNumber;
-};
+// A larger identifier space avoids exhausting the old 9,000 order-number pool.
+orderSchema.statics.generateOrderNumber = async () => `OID-${randomBytes(6).toString('hex').toUpperCase()}`;
 
 const Order = mongoose.models.Order || mongoose.model('Order', orderSchema);
 

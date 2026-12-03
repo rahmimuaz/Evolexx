@@ -5,20 +5,23 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useUser } from '../../context/UserContext';
 import './Login.css';
 import { GoogleOAuthProvider, GoogleLogin } from '@react-oauth/google';
-import axios from 'axios';
+import axios from '../../utils/api.js';
 
 const API_BASE_URL = process.env.REACT_APP_API_BASE_URL;
 
 const Login = ({ asModal = false, onSuccess, onSwitchRegister, sourcePage }) => {
+  const [challengeId, setChallengeId] = useState('');
+  const [code, setCode] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const navigate = useNavigate();
-  const { login, setUser } = useUser();
+  const { login, setUser, verifyEmail } = useUser();
 
   const submitHandler = async (e) => {
     e.preventDefault();
     try {
-      await login(email, password);
+      const result = challengeId ? await verifyEmail(email, challengeId, code) : await login(email, password);
+      if (result.requiresVerification) { setChallengeId(result.challengeId); return; }
       if (onSuccess) onSuccess();
       else navigate('/');
     } catch (error) {
@@ -64,6 +67,7 @@ const Login = ({ asModal = false, onSuccess, onSwitchRegister, sourcePage }) => 
 
 
       <form onSubmit={submitHandler}>
+      {challengeId && <div className="form-group"><label htmlFor="verification-code">Enter the code sent to your email</label><input id="verification-code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} value={code} onChange={e => setCode(e.target.value)} required /></div>}
         <div className="form-group">
           <label htmlFor="email" className="form-label">Email Address</label>
           <input

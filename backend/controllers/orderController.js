@@ -1,3 +1,7 @@
+import PaymentProof from '../models/PaymentProof.js';
+import { email as validateEmail, text } from '../utils/validation.js';
+import { restoreStock } from '../services/inventory.js';
+import { emailHtml, safeHtml } from '../utils/validation.js';
 import mongoose from 'mongoose';
 import { badRequest, resolveSelection } from '../utils/productSelection.js';
 import Order from '../models/Order.js';
@@ -12,40 +16,6 @@ import { sendEmail } from '../utils/sendEmail.js';
 // @route   GET /api/orders
 // @access  Private/Admin
 // Helper: Restore inventory when order is declined or deleted
-const restoreOrderStock = async (orderItems) => {
-  if (!orderItems || !Array.isArray(orderItems)) return;
-  for (const item of orderItems) {
-    const productId = item.product?._id || item.product;
-    if (!productId) continue;
-    const product = await Product.findById(productId);
-    if (!product) continue;
-    const qty = item.quantity || 0;
-    if (qty <= 0) continue;
-
-    if (item.selectedVariation && product.hasVariations && product.variations) {
-      const variationIndex = product.variations.findIndex(v => {
-        if (!v.attributes) return false;
-        const vAttrs = v.attributes instanceof Map ? Object.fromEntries(v.attributes.entries()) : v.attributes;
-        const itemAttrs = item.selectedVariation?.attributes instanceof Map
-          ? Object.fromEntries(item.selectedVariation.attributes.entries())
-          : item.selectedVariation?.attributes || {};
-        return Object.keys(vAttrs).every(key => vAttrs[key] === itemAttrs[key]);
-      });
-      if (variationIndex !== -1) {
-        product.variations[variationIndex].stock = (product.variations[variationIndex].stock || 0) + qty;
-        product.stock = product.variations.reduce((sum, v) => sum + (v.stock || 0), 0);
-        await product.save();
-      }
-    } else {
-      await Product.findByIdAndUpdate(
-        productId,
-        { $inc: { stock: qty } },
-        { new: true }
-      );
-    }
-  }
-};
-
 // Helper function to serialize order items (convert Map to object)
 const serializeOrderItems = (items) => {
   if (!items || !Array.isArray(items)) return [];
@@ -135,13 +105,15 @@ export const createOrder = asyncHandler(async (req, res) => {
   if (requiredAddressFields.some(field => typeof shippingAddress[field] !== 'string' || !shippingAddress[field].trim())) {
     throw badRequest('Please complete all shipping address fields.');
   }
-  if (paymentMethod === 'bank_transfer' && (typeof bankTransferProof !== 'string' || !bankTransferProof.startsWith('https://'))) {
+  if (paymentMethod === 'bank_transfer' && (typeof bankTransferProof !== 'string' || !/^[a-f0-9]{24}$/.test(bankTransferProof))) {
     throw badRequest('Bank transfer proof is required.');
   }
   if (orderItems !== undefined && (!Array.isArray(orderItems) || orderItems.length === 0)) {
     throw badRequest('Order items must be a non-empty array.');
   }
 
+  for (const field of requiredAddressFields) shippingAddress[field] = text(shippingAddress[field], field, 300);
+  shippingAddress.email = validateEmail(shippingAddress.email);
   let order;
   let finalOrderItems;
   let finalTotalPrice;
@@ -151,7 +123,12 @@ export const createOrder = asyncHandler(async (req, res) => {
     await session.withTransaction(async () => {
       const user = await User.findById(req.user._id).session(session);
       if (!user) throw badRequest('User not found.');
+      // Serialize order submissions for each account and limit held stock.
+      user.securityRevision = (user.securityRevision || 0) + 1;
+      await user.save({ session });
+      if (await Order.countDocuments({ user: user._id, status: 'pending' }).session(session) >= 3) throw badRequest('You already have three pending orders. Please contact the store.');
       const requestedItems = orderItems || user.cart;
+      if (requestedItems.length > 50) throw badRequest('Too many order items.');
       if (!requestedItems.length) throw badRequest('No items in cart.');
       finalOrderItems = [];
       for (const item of requestedItems) {
@@ -181,6 +158,10 @@ export const createOrder = asyncHandler(async (req, res) => {
         shippingAddress, paymentMethod, totalPrice: finalTotalPrice,
         ...(paymentMethod === 'bank_transfer' && { bankTransferProof }),
       }], { session });
+      if (paymentMethod === 'bank_transfer') {
+        const proof = await PaymentProof.findOneAndUpdate({ _id: bankTransferProof, owner: user._id, usedByOrder: { $exists: false } }, { $set: { usedByOrder: order._id } }, { session });
+        if (!proof) throw badRequest('Receipt is missing, belongs to another account, or has already been used.');
+      }
       if (!orderItems) {
         user.cart = [];
         await user.save({ session });
@@ -196,7 +177,7 @@ export const createOrder = asyncHandler(async (req, res) => {
       Product.findById(productId).then(product => {
         if (product && product.stock > 0 && product.stock < 5) {
           return sendEmail(alertEmail, 'Low stock alert',
-            `<p>Product ${product.productId} has ${product.stock} items remaining.</p>`);
+            emailHtml`<p>Product ${product.productId} has ${product.stock} items remaining.</p>`);
         }
       }).catch(err => console.error('Low stock notification failed:', err.message));
     }
@@ -217,9 +198,9 @@ export const createOrder = asyncHandler(async (req, res) => {
           : item.selectedVariation.attributes;
         variationText = Object.entries(attrs).map(([k, v]) => `${k}: ${v}`).join(', ');
       }
-      return `
+      return emailHtml`
         <tr style="background:#ffffff;">
-          <td style="padding:14px 20px;border-bottom:1px solid #e8e8e8;font-size:15px;font-weight:600;color:#1a1a1a;">${itemName}${variationText ? `<br><span style="font-size:12px;color:#555;font-weight:400;">${variationText}</span>` : ''}</td>
+          <td style="padding:14px 20px;border-bottom:1px solid #e8e8e8;font-size:15px;font-weight:600;color:#1a1a1a;">${itemName}${variationText ? safeHtml(emailHtml`<br><span style="font-size:12px;color:#555;font-weight:400;">${variationText}</span>`) : ''}</td>
           <td style="padding:14px 20px;border-bottom:1px solid #e8e8e8;text-align:center;font-size:14px;color:#1a1a1a;">${itemQty}</td>
           <td style="padding:14px 20px;border-bottom:1px solid #e8e8e8;text-align:right;font-size:14px;font-weight:600;color:#1a1a1a;">Rs. ${itemTotal}</td>
         </tr>`;
@@ -239,7 +220,7 @@ export const createOrder = asyncHandler(async (req, res) => {
       sendEmail(
         adminEmail,
         `${productSummary} — Rs. ${totalFormatted} (#${orderNumber})`,
-        `<div style="font-family:'Segoe UI',Arial,sans-serif;max-width:560px;margin:auto;background:#ffffff;color:#1a1a1a;">
+        emailHtml`<div style="font-family:'Segoe UI',Arial,sans-serif;max-width:560px;margin:auto;background:#ffffff;color:#1a1a1a;">
           <div style="padding:24px 24px 16px;border-bottom:2px solid #1a1a1a;">
             <h1 style="margin:0 0 4px;font-size:22px;font-weight:700;color:#1a1a1a;">EVOLEXX</h1>
             <p style="margin:0;font-size:14px;color:#1a1a1a;">INVOICE</p>
@@ -256,7 +237,7 @@ export const createOrder = asyncHandler(async (req, res) => {
               <th style="padding:12px 20px;text-align:center;font-size:12px;color:#1a1a1a;text-transform:uppercase;font-weight:600;">Qty</th>
               <th style="padding:12px 20px;text-align:right;font-size:12px;color:#1a1a1a;text-transform:uppercase;font-weight:600;">Amount</th>
             </tr></thead>
-            <tbody>${orderItemsHtml}</tbody>
+            <tbody>${safeHtml(orderItemsHtml)}</tbody>
             <tfoot><tr style="background:#f0f0f0;">
               <td colspan="2" style="padding:14px 20px;font-weight:700;color:#1a1a1a;font-size:14px;">Total</td>
               <td style="padding:14px 20px;text-align:right;font-weight:700;color:#1a1a1a;font-size:18px;">Rs. ${totalFormatted}</td>
@@ -282,7 +263,7 @@ export const createOrder = asyncHandler(async (req, res) => {
     sendEmail(
       order.shippingAddress.email,
       `Order Confirmed — #${orderNumber}`,
-      `<div style="font-family:Arial,sans-serif;max-width:600px;margin:auto;background:#ffffff;color:#1a1a1a;">
+      emailHtml`<div style="font-family:Arial,sans-serif;max-width:600px;margin:auto;background:#ffffff;color:#1a1a1a;">
         <div style="padding:24px;border-bottom:2px solid #1a1a1a;">
           <h1 style="color:#1a1a1a;margin:0;font-size:22px;letter-spacing:2px;font-weight:700;">EVOLEXX</h1>
         </div>
@@ -304,7 +285,7 @@ export const createOrder = asyncHandler(async (req, res) => {
               <th style="padding:12px 20px;text-align:center;font-size:12px;color:#1a1a1a;font-weight:600;">Qty</th>
               <th style="padding:12px 20px;text-align:right;font-size:12px;color:#1a1a1a;font-weight:600;">Price</th>
             </tr></thead>
-            <tbody>${orderItemsHtml}</tbody>
+            <tbody>${safeHtml(orderItemsHtml)}</tbody>
             <tfoot><tr style="background:#f0f0f0;">
               <td colspan="2" style="padding:14px 20px;font-weight:700;color:#1a1a1a;">Total</td>
               <td style="padding:14px 20px;text-align:right;font-weight:700;font-size:16px;color:#1a1a1a;">Rs. ${totalFormatted}</td>
@@ -333,10 +314,6 @@ export const createOrder = asyncHandler(async (req, res) => {
       .populate('orderItems.product')
       .lean(); // Use lean() to get plain objects
 
-    console.log('Created order with proof:', {
-      orderId: populatedOrder._id,
-      bankTransferProof: populatedOrder.bankTransferProof
-    });
 
     // Serialize order to convert Map objects to plain objects
     const serializedOrder = {
@@ -357,217 +334,38 @@ export const createOrder = asyncHandler(async (req, res) => {
 // @access  Private/Admin
 export const updateOrderStatus = asyncHandler(async (req, res) => {
   const { status } = req.body;
-
-  if (!['pending', 'accepted', 'declined', 'approved', 'denied', 'shipped', 'delivered'].includes(status)) {
-    res.status(400);
-    throw new Error('Invalid status');
-  }
-
-  const order = await Order.findById(req.params.id)
-    .populate('user', 'name email')
-    .populate('orderItems.product'); // IMPORTANT: Populate product data for copying
-
-  if (!order) {
-    res.status(404);
-    throw new Error('Order not found');
-  }
-
-  if (order.status === status) {
-    res.status(400);
-    throw new Error(`Order is already ${status}`);
-  }
-
-  // Common check for user data before creating ToBeShipped entry
-  if ((status === 'accepted' || status === 'approved' || status === 'shipped' || status === 'delivered') &&
-    (!order.user || !order.user._id || !order.shippingAddress || !order.orderItems || order.orderItems.length === 0)) {
-    res.status(500);
-    throw new Error(`Order user, shipping address, or order items data missing for shipment transfer.`);
-  }
-
-  if (status === 'accepted') {
-    const existingToBeShipped = await ToBeShipped.findOne({ orderId: order._id });
-    if (existingToBeShipped) {
-      res.status(400);
-      throw new Error('Order is already marked for shipment.');
-    }
-
-    try {
-      // Map order items to copy only necessary data to ToBeShipped (including variation details)
-      const copiedOrderItems = order.orderItems.map(item => {
-        const orderItem = {
-          product: item.product._id, // Reference to the original Product ID
-          name: item.product ? item.product.name : item.name || 'Unknown Product',
-          quantity: item.quantity,
-          price: item.price, // Price from the order, not necessarily current product price
-          image: item.image || (item.product?.images && item.product.images.length > 0 ? item.product.images[0] : ''),
-          selectedColor: item.selectedColor || '',
-        };
-        
-        // Include variation details if present
-        if (item.selectedVariation) {
-          // Convert Map to object if needed
-          let attrs = {};
-          if (item.selectedVariation.attributes) {
-            if (item.selectedVariation.attributes instanceof Map) {
-              for (const [key, value] of item.selectedVariation.attributes.entries()) {
-                attrs[key] = value;
-              }
-            } else {
-              attrs = item.selectedVariation.attributes;
-            }
-          }
-          
-          orderItem.selectedVariation = {
-            attributes: new Map(Object.entries(attrs)), // Store as Map for schema consistency
-            stock: item.selectedVariation.stock,
-            price: item.selectedVariation.price,
-            discountPrice: item.selectedVariation.discountPrice,
-            images: item.selectedVariation.images || []
-          };
-          
-          // Use variation image if available, otherwise use item.image
-          if (item.selectedVariation.images && item.selectedVariation.images.length > 0) {
-            orderItem.image = item.selectedVariation.images[0];
-          }
-        }
-        
-        return orderItem;
-      });
-
-      const toBeShippedEntry = await ToBeShipped.create({
-        orderId: order._id,
-        user: order.user._id,
-        orderNumber: order.orderNumber,
-        customerName: order.user.name || order.shippingAddress.fullName || 'N/A', // Prioritize user name, then shipping name
-        mobileNumber: order.shippingAddress.phone,
-        address: order.shippingAddress.address,
-        city: order.shippingAddress.city,
-        postalCode: order.shippingAddress.postalCode,
-        email: order.user.email || order.shippingAddress.email,
-        paymentMethod: order.paymentMethod,
-        paymentStatus: order.paymentStatus,
-        totalPrice: order.totalPrice,
-        status: 'accepted', // Initial status for ToBeShipped collection
-        orderItems: copiedOrderItems, // Store the copied order items
-      });
-
-      // Delete the order from OrderList after moving to ToBeShipped
-      await Order.findByIdAndDelete(req.params.id);
-
-      res.status(200).json({
-        message: 'Order accepted and moved to ToBeShipped collection.',
-        toBeShippedEntry: toBeShippedEntry,
-      });
-
-    } catch (error) {
-      console.error('Error during order acceptance and transfer to ToBeShipped:', error);
-      res.status(500);
-      throw new Error('Error processing order acceptance and transfer: ' + error.message);
-    }
-  }
-  // If the status is 'approved' and you want to keep 'approved' as a separate flow
-  // (e.g., admin approval before 'accepted' which moves it to ToBeShipped),
-  // then you would define specific behavior here.
-  // Given your current `ToBeShippedList` logic uses 'accepted', 'shipped', 'delivered',
-  // it implies 'accepted' is the first status in the ToBeShipped lifecycle.
-  // If 'approved' also means moving to ToBeShipped, then the 'accepted' block above should handle it.
-  // For now, I'll remove the separate 'approved' block and assume 'accepted' is the one that moves it.
-  // If you need distinct 'approved' -> OrderList then 'accepted' -> ToBeShipped, let me know.
-  /*
-  else if (status === 'approved') {
-    // Current logic for 'approved' is same as 'accepted'
-    // This part might be redundant if 'accepted' is the actual trigger for ToBeShipped
-    const existingToBeShipped = await ToBeShipped.findOne({ orderId: order._id });
-    if (existingToBeShipped) {
-      res.status(400);
-      throw new Error('Order is already marked for shipment.');
-    }
-
-    try {
-      const copiedOrderItems = order.orderItems.map(item => ({
-        product: item.product._id,
-        name: item.product.name,
-        quantity: item.quantity,
-        price: item.price,
-        image: item.product.images && item.product.images.length > 0 ? item.product.images[0] : '',
-        selectedColor: item.selectedColor || '',
-      }));
-
-      const toBeShippedEntry = await ToBeShipped.create({
-        orderId: order._id,
-        user: order.user._id,
-        orderNumber: order.orderNumber,
-        customerName: order.user.name || order.shippingAddress.fullName || 'N/A',
-        mobileNumber: order.shippingAddress.phone,
-        address: order.shippingAddress.address,
-        city: order.shippingAddress.city,
-        postalCode: order.shippingAddress.postalCode,
-        email: order.user.email || order.shippingAddress.email,
-        paymentMethod: order.paymentMethod,
-        paymentStatus: order.paymentStatus,
-        totalPrice: order.totalPrice,
-        status: 'approved', // Or the correct initial status in ToBeShipped
-        orderItems: copiedOrderItems,
-      });
-
-      await Order.findByIdAndDelete(req.params.id);
-
-      res.status(200).json({
-        message: 'Order status updated to approved and moved to ToBeShipped collection.',
-        toBeShippedEntry: toBeShippedEntry,
-      });
-
-    } catch (error) {
-      console.error('Error during order approval and transfer to ToBeShipped:', error);
-      res.status(500);
-      throw new Error('Error processing order approval and transfer: ' + error.message);
-    }
-  }
-  */
-  else {
-    // Other status updates (pending, declined, denied, shipped, delivered)
-    // When declined or denied, restore inventory
-    if (status === 'declined' || status === 'denied') {
-      await restoreOrderStock(order.orderItems);
-    }
-
-    order.status = status;
-    await order.save();
-
-    // If order is shipped or delivered, consider updating the ToBeShipped entry's status
-    // instead of deleting from Order. (Assuming order is *moved* from Order to ToBeShipped upon 'accepted')
-    // If you don't delete from Order, you would check for an existing ToBeShipped entry here:
-    if (status === 'shipped' || status === 'delivered') {
-      const existingToBeShipped = await ToBeShipped.findOne({ orderId: order._id });
-      if (existingToBeShipped) {
-        existingToBeShipped.status = status;
-        if (status === 'shipped') existingToBeShipped.shippedAt = new Date();
-        if (status === 'delivered') existingToBeShipped.deliveredAt = new Date();
-        await existingToBeShipped.save();
-        console.log(`ToBeShipped entry for order ${order._id} updated to status: ${status}`);
+  const session = await mongoose.startSession();
+  let result;
+  try {
+    await session.withTransaction(async () => {
+      const order = await Order.findById(req.params.id).session(session).populate('orderItems.product');
+      if (!order) throw badRequest('Order not found.');
+      const flow = { pending: ['approved', 'accepted', 'declined', 'denied'], approved: ['accepted', 'declined', 'denied'] };
+      if (!flow[order.status]?.includes(status)) throw badRequest(`Cannot change status from ${order.status} to ${status}.`);
+      if (['declined', 'denied'].includes(status)) await restoreStock(order, session);
+      if (status === 'accepted') {
+        const address = order.shippingAddress;
+        [result] = await ToBeShipped.create([{
+          orderId: order._id, user: order.user, orderNumber: order.orderNumber,
+          customerName: address.fullName, email: address.email, mobileNumber: address.phone,
+          address: address.address, city: address.city, postalCode: address.postalCode,
+          paymentMethod: order.paymentMethod, paymentStatus: order.paymentStatus,
+          bankTransferProof: order.bankTransferProof, totalPrice: order.totalPrice, status: 'accepted',
+          orderItems: order.orderItems.map(item => ({ ...item.toObject(), product: item.product?._id || item.product, name: item.name || item.product?.name || 'Product' })),
+        }], { session });
+        await Order.deleteOne({ _id: order._id }, { session });
       } else {
-        console.warn(`Attempted to update ToBeShipped status for order ${order._id} but no ToBeShipped entry found.`);
+        order.status = status;
+        await order.save({ session });
+        result = order;
       }
-    }
-
-    const updatedOrder = await Order.findById(order._id)
-      .populate('user', 'name email')
-      .populate('orderItems.product')
-      .lean(); // Use lean() to get plain objects
-
-    // Serialize order to convert Map objects to plain objects
-    const serializedOrder = {
-      ...updatedOrder,
-      orderItems: serializeOrderItems(updatedOrder.orderItems)
-    };
-
-    res.status(200).json(serializedOrder);
-  }
+    });
+  } finally { await session.endSession(); }
+  const recipient = result.shippingAddress?.email || result.email;
+  if (recipient) await sendEmail(recipient, `Order ${result.orderNumber}: ${status}`, emailHtml`<p>Your order ${result.orderNumber} is now ${status}.</p>`);
+  res.json(result);
 });
 
-// @desc    Update payment status
-// @route   PATCH /api/orders/:id/payment
-// @access  Private/Admin
 export const updatePaymentStatus = asyncHandler(async (req, res) => {
   const { paymentStatus } = req.body;
 
@@ -602,20 +400,17 @@ export const updatePaymentStatus = asyncHandler(async (req, res) => {
 // @route   DELETE /api/orders/:id
 // @access  Private/Admin
 export const deleteOrder = asyncHandler(async (req, res) => {
-  const order = await Order.findById(req.params.id).populate('orderItems.product');
-
-  if (!order) {
-    res.status(404);
-    throw new Error('Order not found');
-  }
-
-  // Restore inventory before deleting
-  await restoreOrderStock(order.orderItems);
-
-  await Order.findByIdAndDelete(req.params.id);
-  await ToBeShipped.deleteOne({ orderId: req.params.id });
-
-  res.status(200).json({ message: 'Order deleted successfully' });
+  const session = await mongoose.startSession();
+  try {
+    await session.withTransaction(async () => {
+      const order = await Order.findById(req.params.id).session(session);
+      if (!order) throw badRequest('Order not found.');
+      if (!['pending', 'approved', 'declined', 'denied'].includes(order.status)) throw badRequest('Fulfilled orders cannot be deleted.');
+      await restoreStock(order, session);
+      await Order.deleteOne({ _id: order._id }, { session });
+    });
+  } finally { await session.endSession(); }
+  res.json({ message: 'Order deleted successfully' });
 });
 
 // @desc    Get logged in user's orders
@@ -643,65 +438,3 @@ export const getMyOrders = asyncHandler(async (req, res) => {
 // @desc    Test route to create order with bank transfer proof
 // @route   POST /api/orders/test-bank-transfer
 // @access  Private/Admin
-export const testBankTransferOrder = asyncHandler(async (req, res) => {
-  try {
-    const dummyProductId = '60c72b2f9f1b2c001c8e4d2a'; // **REPLACE with an actual product ID from your DB**
-    const product = await Product.findById(dummyProductId);
-
-    if (!product) {
-      res.status(400).json({ message: 'Dummy product not found. Please update dummyProductId in orderController.' });
-      return;
-    }
-
-    const testOrderData = {
-      orderNumber: await Order.generateOrderNumber(),
-      user: req.user._id,
-      orderItems: [
-        {
-          product: product._id,
-          quantity: 1,
-          price: product.price, // Use actual product price
-          name: product.name,
-          image: product.images && product.images.length > 0 ? product.images[0] : '',
-          selectedColor: 'Black' // Example color
-        }
-      ],
-      shippingAddress: {
-        fullName: 'Test User',
-        email: 'test@example.com',
-        address: '123 Test St',
-        city: 'Test City',
-        postalCode: '12345',
-        phone: '1234567890'
-      },
-      paymentMethod: 'bank_transfer',
-      totalPrice: product.price * 1, // Total price based on dummy product
-      bankTransferProof: 'https://res.cloudinary.com/djp0x1vbx/image/upload/v1700000000/sample_proof.jpg' // Example Cloudinary URL
-    };
-
-    console.log('Creating test order with data:', testOrderData);
-
-    const order = await Order.create(testOrderData);
-
-    // No need to clear cart for a test order
-    // user.cart = []; await user.save(); // Don't do this for test order
-
-    const populatedOrder = await Order.findById(order._id)
-      .populate('user', 'name email')
-      .populate('orderItems.product');
-
-    console.log('Test order created:', {
-      orderId: populatedOrder._id,
-      bankTransferProof: populatedOrder.bankTransferProof,
-      hasProof: !!populatedOrder.bankTransferProof
-    });
-
-    res.status(201).json({
-      message: 'Test order created successfully',
-      order: populatedOrder
-    });
-  } catch (error) {
-      console.error('Error creating test order:', error);
-      res.status(500).json({ message: 'Error creating test order: ' + error.message });
-  }
-});

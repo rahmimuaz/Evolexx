@@ -314,9 +314,19 @@ const LocalSales = () => {
     doc.save(`Invoice_${sale.invoiceNumber}.pdf`);
   };
 
+  const shareInvoice = async (sale) => {
+    try {
+      const { data } = await axios.post(`${API_BASE_URL}/api/local-sales/${sale._id}/share`);
+      setSales(current => current.map(item => item._id === data._id ? data : item));
+      setSelectedSale(data);
+      setShowQRModal(true);
+    } catch { alert('Unable to generate invoice link. Please try again.'); }
+  };
+
   const getInvoiceUrl = (saleId) => {
     const clientUrl = process.env.REACT_APP_CLIENT_URL || 'http://localhost:3000';
-    return `${clientUrl}/invoice/${saleId}`;
+    const sale = sales.find(s => s._id === saleId) || selectedSale;
+    return `${clientUrl}/invoice/${saleId}?token=${sale?.shareToken || ''}`;
   };
 
   if (loading) {
@@ -623,15 +633,14 @@ const LocalSales = () => {
                         <button
                           className="btn btn-sm btn-info"
                           onClick={() => {
-                            setSelectedSale(sale);
-                            setShowQRModal(true);
+                            shareInvoice(sale);
                           }}
                           title="View QR Code"
                         >
                           <FontAwesomeIcon icon={faQrcode} />
                         </button>
                         <a
-                          href={getInvoiceUrl(sale._id)}
+                          href={sale.shareToken ? getInvoiceUrl(sale._id) : undefined}
                           target="_blank"
                           rel="noopener noreferrer"
                           className="btn btn-sm btn-secondary"

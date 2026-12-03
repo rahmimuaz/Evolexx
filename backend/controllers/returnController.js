@@ -1,3 +1,6 @@
+import mongoose from 'mongoose';
+import { badRequest } from '../utils/productSelection.js';
+import { validateReturnItems } from '../utils/returns.js';
 import ReturnRequest from '../models/ReturnRequest.js';
 import Order from '../models/Order.js';
 import ToBeShipped from '../models/ToBeShipped.js';
@@ -7,124 +10,26 @@ import asyncHandler from 'express-async-handler';
 // @route   POST /api/returns
 // @access  Private (user)
 export const createReturnRequest = asyncHandler(async (req, res) => {
+  if (req.userType !== 'user') return res.status(403).json({ message: 'Customer account required.' });
+  const { orderId, toBeShippedId, orderType, items, reason, description = '' } = req.body;
+  if (!['Order', 'ToBeShipped'].includes(orderType)) throw badRequest('Invalid order type.');
+  if (!['defective', 'wrong_item', 'changed_mind', 'not_as_described', 'other'].includes(reason)) throw badRequest('Invalid return reason.');
+  if (typeof description !== 'string' || description.length > 2000) throw badRequest('Description must be at most 2000 characters.');
+  const Model = orderType === 'Order' ? Order : ToBeShipped;
+  const reference = orderType === 'Order' ? { orderId } : { toBeShippedId };
+  const session = await mongoose.startSession();
+  let created;
   try {
-    if (req.userType === 'admin') {
-      return res.status(403).json({ message: 'Admins cannot create return requests.' });
-    }
-
-    if (!req.user || !req.user._id) {
-      return res.status(401).json({ message: 'Authentication required.' });
-    }
-
-    const { orderId, toBeShippedId, orderType, items, reason, description } = req.body || {};
-
-    if (!orderType || !items || !Array.isArray(items) || items.length === 0 || !reason) {
-      return res.status(400).json({ message: 'Order type, items, and reason are required.' });
-    }
-
-    let order;
-    let orderNumber;
-
-    if (orderType === 'Order') {
-      if (!orderId) {
-        return res.status(400).json({ message: 'Order ID is required.' });
-      }
-      order = await Order.findOne({ _id: orderId, user: req.user._id }).populate('orderItems.product');
-      if (!order) {
-        return res.status(404).json({ message: 'Order not found.' });
-      }
-      if (order.status !== 'delivered') {
-        return res.status(400).json({ message: 'Only delivered orders can be returned.' });
-      }
-      orderNumber = order.orderNumber;
-    } else {
-      if (!toBeShippedId) {
-        return res.status(400).json({ message: 'Order ID is required.' });
-      }
-      order = await ToBeShipped.findOne({ _id: toBeShippedId, user: req.user._id }).populate('orderItems.product');
-      if (!order) {
-        return res.status(404).json({ message: 'Order not found.' });
-      }
-      if (order.status !== 'delivered') {
-        return res.status(400).json({ message: 'Only delivered orders can be returned.' });
-      }
-      orderNumber = order.orderNumber;
-    }
-
-    // Check if return already exists for this order
-    const existingReturnFilter = orderType === 'Order'
-      ? { orderId, status: { $in: ['pending', 'approved', 'received'] } }
-      : { toBeShippedId, status: { $in: ['pending', 'approved', 'received'] } };
-    const existingReturn = await ReturnRequest.findOne(existingReturnFilter);
-    if (existingReturn) {
-      return res.status(400).json({ message: 'A return request already exists for this order.' });
-    }
-
-    const validReasons = ['defective', 'wrong_item', 'changed_mind', 'not_as_described', 'other'];
-    if (!validReasons.includes(reason)) {
-      return res.status(400).json({ message: 'Invalid return reason.' });
-    }
-
-    const orderItems = order.orderItems || [];
-    if (orderItems.length === 0) {
-      return res.status(400).json({ message: 'Order has no items.' });
-    }
-
-    const returnItems = [];
-    let totalRefundAmount = 0;
-
-    for (const item of items) {
-      const idx = item.orderItemIndex;
-      const requestedQty = item.quantity || 1;
-      if (idx == null || idx < 0 || idx >= orderItems.length) {
-        return res.status(400).json({ message: 'Invalid order item index.' });
-      }
-      const oi = orderItems[idx];
-      const productId = oi.product?._id || oi.product;
-      if (!productId) {
-        return res.status(400).json({ message: `Order item at index ${idx} has no product.` });
-      }
-      const qty = Math.min(requestedQty, oi.quantity || 1);
-      const price = oi.price || oi.selectedVariation?.price || 0;
-      const name = oi.name || oi.product?.name || 'Product';
-      returnItems.push({
-        product: productId,
-        name: name || 'Product',
-        quantity: qty,
-        price: price || 0,
-      });
-      totalRefundAmount += price * qty;
-    }
-
-    const createData = {
-      orderType,
-      user: req.user._id,
-      orderNumber,
-      items: returnItems,
-      reason,
-      description: description || '',
-      totalRefundAmount,
-    };
-    if (orderType === 'Order') {
-      createData.orderId = orderId;
-    } else {
-      createData.toBeShippedId = toBeShippedId;
-    }
-
-    const returnRequest = await ReturnRequest.create(createData);
-
-    const populated = await ReturnRequest.findById(returnRequest._id).populate('items.product', 'name images');
-    return res.status(201).json(populated);
-  } catch (err) {
-    console.error('[createReturnRequest] Error:', err?.message || err, err?.stack);
-    if (err.name === 'ValidationError') {
-      return res.status(400).json({ message: err.message || 'Validation failed.' });
-    }
-    return res.status(500).json({
-      message: err.message || 'Failed to create return request.',
-      ...(process.env.NODE_ENV === 'development' && { stack: err?.stack }),
+    await session.withTransaction(async () => {
+      // A write on the parent serializes simultaneous refund claims.
+      const order = await Model.findOneAndUpdate({ _id: orderType === 'Order' ? orderId : toBeShippedId, user: req.user._id, status: 'delivered' }, { $inc: { securityRevision: 1 } }, { new: true, session }).populate('orderItems.product');
+      if (!order) throw badRequest('Delivered order not found.');
+      const previous = await ReturnRequest.find({ ...reference, status: { $in: ['pending', 'approved', 'received', 'refunded'] } }).session(session);
+      const returnItems = validateReturnItems(order.orderItems, items, previous);
+      [created] = await ReturnRequest.create([{ ...reference, orderType, user: req.user._id, orderNumber: order.orderNumber, items: returnItems, reason, description, totalRefundAmount: Math.round(returnItems.reduce((sum, i) => sum + i.price * i.quantity, 0) * 100) / 100 }], { session });
     });
-  }
+  } finally { await session.endSession(); }
+  res.status(201).json(created);
 });
 
 // @desc    Get my return requests (client)
@@ -196,8 +101,8 @@ export const updateReturnStatus = asyncHandler(async (req, res) => {
     throw new Error(`Cannot change status from ${ret.status} to ${status}.`);
   }
 
-  ret.status = status;
-  await ret.save();
+  const updated = await ReturnRequest.updateOne({ _id: ret._id, status: ret.status }, { $set: { status } });
+  if (!updated.modifiedCount) return res.status(409).json({ message: 'Return changed; refresh and try again.' });
 
   const populated = await ReturnRequest.findById(ret._id)
     .populate('user', 'name email')

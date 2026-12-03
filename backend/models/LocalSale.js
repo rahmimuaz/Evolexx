@@ -1,7 +1,10 @@
+import { randomUUID } from 'node:crypto';
 import mongoose from 'mongoose';
 
 const localSaleSchema = mongoose.Schema(
   {
+    shareToken: { type: String, select: false },
+    invoiceNumber: { type: String, default: () => `INV-${randomUUID()}`, unique: true, sparse: true },
     customerName: {
       type: String,
       required: true,
@@ -91,41 +94,6 @@ const localSaleSchema = mongoose.Schema(
     timestamps: true,
   }
 );
-
-localSaleSchema.pre('save', async function (next) {
-  if (!this.invoiceNumber) {
-    try {
-      // Get count of documents with same date prefix to ensure uniqueness
-      const date = new Date();
-      const year = date.getFullYear();
-      const month = String(date.getMonth() + 1).padStart(2, '0');
-      const day = String(date.getDate()).padStart(2, '0');
-      const datePrefix = `INV-${year}${month}${day}-`;
-      
-      // Find the highest number for today's invoices
-      const todayInvoices = await mongoose.model('LocalSale').find({
-        invoiceNumber: { $regex: `^${datePrefix}` }
-      }).sort({ invoiceNumber: -1 }).limit(1);
-      
-      let nextNumber = 1;
-      if (todayInvoices.length > 0) {
-        const lastNumber = parseInt(todayInvoices[0].invoiceNumber.split('-')[2]) || 0;
-        nextNumber = lastNumber + 1;
-      }
-      
-      this.invoiceNumber = `${datePrefix}${String(nextNumber).padStart(4, '0')}`;
-    } catch (error) {
-      // Fallback to simple count if error occurs
-      const count = await mongoose.model('LocalSale').countDocuments();
-      const date = new Date();
-      const year = date.getFullYear();
-      const month = String(date.getMonth() + 1).padStart(2, '0');
-      const day = String(date.getDate()).padStart(2, '0');
-      this.invoiceNumber = `INV-${year}${month}${day}-${String(count + 1).padStart(4, '0')}`;
-    }
-  }
-  next();
-});
 
 const LocalSale = mongoose.model('LocalSale', localSaleSchema);
 

@@ -8,7 +8,6 @@ import {
   deleteOrder,
   getMyOrders,
   // getToBeShippedOrders, // <-- REMOVED: This function will no longer be used via this router
-  testBankTransferOrder
 } from '../controllers/orderController.js'; // Ensure correct imports
 import { protect, admin } from '../middleware/authMiddleware.js'; // Ensure authMiddleware is correctly implemented
 
@@ -18,7 +17,7 @@ const router = express.Router();
 router.route('/').get(protect, admin, getOrders).post(protect, createOrder);
 
 // Test route for bank transfer proof
-router.post('/test-bank-transfer', protect, admin, testBankTransferOrder);
+
 
 // IMPORTANT: REMOVED THE REDUNDANT TO BE SHIPPED ROUTE FROM HERE
 // router.get('/tobeshipped', protect, admin, getToBeShippedOrders);

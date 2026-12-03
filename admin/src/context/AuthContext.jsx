@@ -4,7 +4,8 @@ import { useNavigate } from 'react-router-dom';
 const AuthContext = createContext(null);
 
 export const AuthProvider = ({ children }) => {
-  const [token, setToken] = useState(localStorage.getItem('authToken'));
+  const [adminUser, setAdminUser] = useState(null);
+  const [token, setToken] = useState(null);
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const navigate = useNavigate(); 
@@ -15,12 +16,14 @@ export const AuthProvider = ({ children }) => {
   // Check if token exists and is valid on app startup
   useEffect(() => {
     const checkAuthStatus = async () => {
-      const storedToken = localStorage.getItem('authToken');
+      localStorage.removeItem('authToken');
+      const storedToken = 'admin-session';
       
       if (storedToken) {
         try {
           // Verify token with backend using the environment variable
           const response = await fetch(`${API_BASE_URL}/api/admin/verify-token`, {
+          credentials: 'include',
             method: 'GET',
             headers: {
               'Authorization': `Bearer ${storedToken}`,
@@ -29,6 +32,8 @@ export const AuthProvider = ({ children }) => {
           });
           
           if (response.ok) {
+            const data = await response.json();
+            setAdminUser(data.user);
             setToken(storedToken);
             setIsAuthenticated(true);
           } else {
@@ -61,16 +66,23 @@ export const AuthProvider = ({ children }) => {
     }
   }, [token]); 
 
-  const login = (newToken) => {
+  const login = (newToken, user) => {
+    setAdminUser(user);
     setToken(newToken); 
   };
 
-  const logout = () => {
+  const logout = async () => {
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/admin/logout`, { method: 'POST', credentials: 'include' });
+      if (!response.ok) throw new Error('Logout failed.');
+    } catch { alert('Could not log out. Please try again.'); return; }
+    setAdminUser(null);
     setToken(null); 
     navigate('/login'); 
   };
 
   const contextValue = {
+    adminUser,
     token, 
     isAuthenticated, 
     isLoading,

@@ -22,7 +22,7 @@ const ToBeShippedList = () => {
   const [error, setError] = useState('');
   const [expandedOrders, setExpandedOrders] = useState({});
 
-  const API_BASE_URL = process.env.REACT_APP_API_BASE_URL || 'http://localhost:5001';
+  const API_BASE_URL = process.env.REACT_APP_API_BASE_URL || '';
 
   useEffect(() => {
     const fetchToBeShipped = async () => {
@@ -37,6 +37,7 @@ const ToBeShippedList = () => {
 
       try {
         const response = await fetch(`${API_BASE_URL}/api/tobeshipped/list?status=accepted`, {
+          credentials: 'include',
           headers: {
             'Authorization': `Bearer ${token}`,
           },
@@ -265,6 +266,7 @@ const ToBeShippedList = () => {
     if (!token) return;
     try {
       const response = await fetch(`${API_BASE_URL}/api/tobeshipped/${orderId}/status`, {
+          credentials: 'include',
         method: 'PATCH',
         headers: {
           'Content-Type': 'application/json',

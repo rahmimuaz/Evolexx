@@ -1,3 +1,4 @@
+import { useAuth } from '../../context/AuthContext';
 import { Link } from 'react-router-dom';
 import React, { useEffect, useState } from 'react';
 import axios from '../../utils/api';
@@ -5,6 +6,7 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faUsers } from '@fortawesome/free-solid-svg-icons';
 
 const UserList = () => {
+  const { adminUser } = useAuth();
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -78,7 +80,7 @@ const UserList = () => {
       <div className="mb-5">
         <h1 className="page-title"><FontAwesomeIcon icon={faUsers} /> Customer Management</h1>
         <p className="page-subtitle">View and manage all registered users</p>
-        <Link to="/register" className="btn btn-primary">Add admin</Link>
+        {adminUser?.role === 'super_admin' && <Link to="/register" className="btn btn-primary">Add admin</Link>}
       </div>
 
       {/* Stats */}

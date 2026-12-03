@@ -1,184 +1,71 @@
+import mongoose from 'mongoose';
+import { randomBytes } from 'node:crypto';
 import LocalSale from '../models/LocalSale.js';
 import Product from '../models/Product.js';
 import asyncHandler from 'express-async-handler';
 import QRCode from 'qrcode';
-
+import { badRequest, resolveSelection } from '../utils/productSelection.js';
+import { text, money, email } from '../utils/validation.js';
+const invoiceUrl = sale => `${process.env.CLIENT_URL || 'http://localhost:3000'}/invoice/${sale._id}?token=${sale.shareToken}`;
 export const createLocalSale = asyncHandler(async (req, res) => {
-  const { customerName, customerPhone, customerEmail, customerAddress, items, subtotal, tax, discount, totalAmount, paymentMethod, notes } = req.body;
-
-  if (!customerName || !customerPhone || !items || !Array.isArray(items) || items.length === 0) {
-    res.status(400);
-    throw new Error('Missing required fields: customerName, customerPhone, and items are required');
-  }
-
-  const validatedItems = [];
-  for (const item of items) {
-    if (!item.product || !item.quantity || !item.unitPrice) {
-      res.status(400);
-      throw new Error('Each item must have product, quantity, and unitPrice');
-    }
-
-    const product = await Product.findById(item.product);
-    if (!product) {
-      res.status(404);
-      throw new Error(`Product not found: ${item.product}`);
-    }
-
-    let availableStock = product.stock;
-    if (item.selectedVariation && product.hasVariations && product.variations) {
-      const variationIndex = product.variations.findIndex(v => {
-        if (!v.attributes) return false;
-        const vAttrs = v.attributes instanceof Map 
-          ? Object.fromEntries(v.attributes.entries())
-          : v.attributes;
-        const itemAttrs = item.selectedVariation.attributes instanceof Map
-          ? Object.fromEntries(item.selectedVariation.attributes.entries())
-          : item.selectedVariation.attributes;
-        
-        return Object.keys(vAttrs).every(key => vAttrs[key] === itemAttrs[key]);
-      });
-      
-      if (variationIndex !== -1) {
-        availableStock = product.variations[variationIndex].stock || 0;
-      } else {
-        res.status(400);
-        throw new Error(`Variation not found for product: ${product.name}`);
-      }
-    }
-
-    if (availableStock < item.quantity) {
-      res.status(400);
-      throw new Error(`Insufficient stock for ${product.name}. Available: ${availableStock}, Requested: ${item.quantity}`);
-    }
-
-    validatedItems.push({
-      product: product._id,
-      productName: product.name,
-      quantity: item.quantity,
-      unitPrice: item.unitPrice,
-      totalPrice: item.quantity * item.unitPrice,
-      selectedVariation: item.selectedVariation || null,
-    });
-  }
-
-  const localSale = await LocalSale.create({
-    customerName,
-    customerPhone,
-    customerEmail,
-    customerAddress,
-    items: validatedItems,
-    subtotal: subtotal || validatedItems.reduce((sum, item) => sum + item.totalPrice, 0),
-    tax: tax || 0,
-    discount: discount || 0,
-    totalAmount: totalAmount || (subtotal || validatedItems.reduce((sum, item) => sum + item.totalPrice, 0)) + (tax || 0) - (discount || 0),
-    paymentMethod: paymentMethod || 'cash',
-    notes,
-    createdBy: req.admin._id,
-  });
-
-  for (const item of validatedItems) {
-    const product = await Product.findById(item.product);
-    
-    if (item.selectedVariation && product.hasVariations && product.variations) {
-      const variationIndex = product.variations.findIndex(v => {
-        if (!v.attributes) return false;
-        const vAttrs = v.attributes instanceof Map 
-          ? Object.fromEntries(v.attributes.entries())
-          : v.attributes;
-        const itemAttrs = item.selectedVariation.attributes instanceof Map
-          ? Object.fromEntries(item.selectedVariation.attributes.entries())
-          : item.selectedVariation.attributes;
-        
-        return Object.keys(vAttrs).every(key => vAttrs[key] === itemAttrs[key]);
-      });
-      
-      if (variationIndex !== -1) {
-        product.variations[variationIndex].stock -= item.quantity;
-        product.stock = product.variations.reduce((sum, v) => sum + (v.stock || 0), 0);
-        await product.save();
-      }
-    } else {
-      await Product.findByIdAndUpdate(
-        item.product,
-        { $inc: { stock: -item.quantity } },
-        { new: true }
-      );
-    }
-  }
-
-  const invoiceUrl = `${process.env.CLIENT_URL || 'http://localhost:3000'}/invoice/${localSale._id}`;
+  const { items, paymentMethod = 'cash' } = req.body;
+  if (!Array.isArray(items) || !items.length || items.length > 50) throw badRequest('Select 1–50 items.');
+  const customerName = text(req.body.customerName, 'customer name', 100);
+  const customerPhone = text(req.body.customerPhone, 'phone', 40);
+  const customerEmail = req.body.customerEmail ? email(req.body.customerEmail) : '';
+  const customerAddress = req.body.customerAddress ? text(req.body.customerAddress, 'address', 500) : '';
+  const notes = req.body.notes ? text(req.body.notes, 'notes', 2000) : '';
+  const tax = money(req.body.tax ?? 0), discount = money(req.body.discount ?? 0);
+  const session = await mongoose.startSession();
+  let sale;
   try {
-    const qrCodeDataUrl = await QRCode.toDataURL(invoiceUrl);
-    localSale.qrCodeUrl = qrCodeDataUrl;
-    await localSale.save();
-  } catch (error) {
-  }
-
-  const populatedSale = await LocalSale.findById(localSale._id)
-    .populate('items.product', 'name images')
-    .populate('createdBy', 'email')
-    .lean();
-
-  res.status(201).json(populatedSale);
-});
-
-export const getLocalSales = asyncHandler(async (req, res) => {
-  const localSales = await LocalSale.find()
-    .populate('items.product', 'name images')
-    .populate('createdBy', 'email')
-    .sort({ createdAt: -1 })
-    .lean();
-
-  res.status(200).json(localSales);
-});
-
-export const getLocalSaleById = asyncHandler(async (req, res) => {
-  const localSale = await LocalSale.findById(req.params.id)
-    .populate('items.product', 'name images category')
-    .populate('createdBy', 'email')
-    .lean();
-
-  if (!localSale) {
-    res.status(404);
-    throw new Error('Local sale not found');
-  }
-
-  res.status(200).json(localSale);
-});
-
-export const deleteLocalSale = asyncHandler(async (req, res) => {
-  const localSale = await LocalSale.findById(req.params.id);
-
-  if (!localSale) {
-    res.status(404);
-    throw new Error('Local sale not found');
-  }
-
-  /*
-  for (const item of localSale.items) {
-    const product = await Product.findById(item.product);
-    if (product) {
-      if (item.selectedVariation && product.hasVariations && product.variations) {
-        const variationIndex = product.variations.findIndex(v => {
-          // Match variation logic
-        });
-        if (variationIndex !== -1) {
-          product.variations[variationIndex].stock += item.quantity;
-          product.stock = product.variations.reduce((sum, v) => sum + (v.stock || 0), 0);
-          await product.save();
-        }
-      } else {
-        await Product.findByIdAndUpdate(
-          item.product,
-          { $inc: { stock: item.quantity } },
-          { new: true }
-        );
+    await session.withTransaction(async () => {
+      const validated = [];
+      for (const item of items) {
+        const product = await Product.findById(item.product).session(session);
+        const selection = resolveSelection(product, item.selectedVariation, item.quantity);
+        // Staff may set a sale price, but totals and inventory are server controlled.
+        const unitPrice = money(item.unitPrice);
+        validated.push({ product: product._id, productName: product.name, quantity: item.quantity, unitPrice, totalPrice: money(unitPrice * item.quantity), selectedVariation: selection.selectedVariation });
+        if (selection.variation) {
+          selection.variation.stock -= item.quantity;
+          product.stock = product.variations.reduce((sum, v) => sum + v.stock, 0);
+        } else product.stock -= item.quantity;
+        await product.save({ session });
       }
-    }
-  }
-  */
-
-  await LocalSale.findByIdAndDelete(req.params.id);
-
-  res.status(200).json({ message: 'Local sale deleted successfully' });
+      const subtotal = money(validated.reduce((sum, item) => sum + item.totalPrice, 0));
+      const totalAmount = money(subtotal + tax - discount);
+      [sale] = await LocalSale.create([{ customerName, customerPhone, customerEmail, customerAddress, notes, items: validated, subtotal, tax, discount, totalAmount, paymentMethod, createdBy: req.admin._id, shareToken: randomBytes(32).toString('hex') }], { session });
+      sale.qrCodeUrl = await QRCode.toDataURL(invoiceUrl(sale));
+      await sale.save({ session });
+    });
+  } finally { await session.endSession(); }
+  res.status(201).json(sale);
+});
+export const getLocalSales = asyncHandler(async (req, res) => {
+  res.json(await LocalSale.find().select('+shareToken').populate('items.product', 'name images').populate('createdBy', 'email').sort({ createdAt: -1 }).lean());
+});
+export const getLocalSaleById = asyncHandler(async (req, res) => {
+  const token = req.query.token;
+  if (typeof token !== 'string' || !/^[a-f0-9]{64}$/.test(token)) return res.status(404).json({ message: 'Invoice not found.' });
+  const sale = await LocalSale.findOne({ _id: req.params.id, shareToken: token }).lean();
+  if (!sale) return res.status(404).json({ message: 'Invoice not found.' });
+  res.set('Cache-Control', 'no-store');
+  res.set('Referrer-Policy', 'no-referrer');
+  // A share link grants access only to invoice details, never internal notes or contacts.
+  const { _id, invoiceNumber, saleDate, customerName, items, subtotal, tax, discount, totalAmount, paymentMethod } = sale;
+  res.json({ _id, invoiceNumber, saleDate, customerName, items, subtotal, tax, discount, totalAmount, paymentMethod });
+});
+export const rotateInvoiceLink = asyncHandler(async (req, res) => {
+  const sale = await LocalSale.findById(req.params.id).select('+shareToken');
+  if (!sale) return res.status(404).json({ message: 'Invoice not found.' });
+  sale.shareToken = randomBytes(32).toString('hex');
+  sale.qrCodeUrl = await QRCode.toDataURL(invoiceUrl(sale));
+  await sale.save();
+  res.json(sale);
+});
+export const deleteLocalSale = asyncHandler(async (req, res) => {
+  const deleted = await LocalSale.findByIdAndDelete(req.params.id);
+  if (!deleted) return res.status(404).json({ message: 'Sale not found.' });
+  res.json({ message: 'Local sale deleted successfully' });
 });

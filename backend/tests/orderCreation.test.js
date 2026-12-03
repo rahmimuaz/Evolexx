@@ -33,12 +33,13 @@ const setup = t => {
   };
   t.mock.method(User, 'findById', () => ({ session: async current => {
     assert.equal(current, session);
-    return { _id: 'customer', cart: [] };
+    return { _id: 'customer', cart: [], save: async () => {} };
   } }));
   t.mock.method(Product, 'findById', () => ({ session: async current => {
     assert.equal(current, session);
     return product;
   } }));
+  t.mock.method(Order, 'countDocuments', () => ({ session: async () => 0 }));
   t.mock.method(Order, 'generateOrderNumber', async () => 'OID-TEST');
   return { session, product };
 };

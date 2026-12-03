@@ -1,5 +1,6 @@
 import mongoose from 'mongoose';
 import bcrypt from 'bcryptjs';
+import { password as validatePassword } from '../utils/validation.js';
 
 const adminSchema = new mongoose.Schema({
   username: {
@@ -20,7 +21,7 @@ const adminSchema = new mongoose.Schema({
   password: {
     type: String,
     required: [true, 'Password is required'],
-    minlength: [6, 'Password must be at least 6 characters long']
+    minlength: [12, 'Password must be at least 12 characters long']
   },
   role: {
     type: String,
@@ -46,7 +47,8 @@ adminSchema.pre('save', async function(next) {
   }
   
   try {
-    const salt = await bcrypt.genSalt(10);
+    validatePassword(this.password);
+    const salt = await bcrypt.genSalt(12);
     this.password = await bcrypt.hash(this.password, salt);
     next();
   } catch (error) {

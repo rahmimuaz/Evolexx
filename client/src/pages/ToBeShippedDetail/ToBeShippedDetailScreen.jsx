@@ -1,6 +1,6 @@
 // screens/ToBeShippedDetailScreen.jsx
 import React, { useEffect, useState } from 'react';
-import axios from 'axios';
+import axios from '../../utils/api.js';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useUser } from '../../context/UserContext';
 import { toast } from 'react-toastify';

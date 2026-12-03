@@ -3,7 +3,9 @@ import asyncHandler from 'express-async-handler';
 import User from '../models/userModel.js';
 import Product from '../models/Product.js';
 import { OAuth2Client } from 'google-auth-library';
-import generateToken from '../utils/generateToken.js';
+import { issueSession } from '../services/sessions.js';
+import { sendChallenge, verifyChallenge } from '../services/challenges.js';
+import { email as validateEmail, password as validatePassword, text, loginPassword } from '../utils/validation.js';
 
 const client = new OAuth2Client(process.env.GOOGLE_CLIENT_ID);
 
@@ -11,17 +13,22 @@ const client = new OAuth2Client(process.env.GOOGLE_CLIENT_ID);
 // @route   POST /api/users/login
 // @access  Public
 const authUser = asyncHandler(async (req, res) => {
-  const { email, password } = req.body;
+  const email = validateEmail(req.body.email);
+  const password = loginPassword(req.body.password);
 
   const user = await User.findOne({ email });
 
   if (user && (await user.matchPassword(password))) {
+    if (!user.emailVerified) {
+      const challengeId = await sendChallenge(user, 'verify-email');
+      return res.json({ requiresVerification: true, challengeId });
+    }
     res.json({
       _id: user._id,
       name: user.name,
       email: user.email,
       isAdmin: user.isAdmin,
-      token: generateToken(user._id),
+      token: await issueSession(res, user, 'user'),
     });
   } else {
     res.status(401);
@@ -33,34 +40,28 @@ const authUser = asyncHandler(async (req, res) => {
 // @route   POST /api/users
 // @access  Public
 const registerUser = asyncHandler(async (req, res) => {
-  const { name, email, password } = req.body;
-
-  const userExists = await User.findOne({ email });
-
-  if (userExists) {
-    res.status(400);
-    throw new Error('User already exists');
-  }
-
-  const user = await User.create({
-    name,
-    email,
-    password,
-  });
-
-  if (user) {
-    res.status(201).json({
-      _id: user._id,
-      name: user.name,
-      email: user.email,
-      isAdmin: user.isAdmin,
-      token: generateToken(user._id),
-    });
-  } else {
-    res.status(400);
-    throw new Error('Invalid user data');
-  }
+  const name = text(req.body.name, 'name', 100);
+  const email = validateEmail(req.body.email);
+  const password = validatePassword(req.body.password);
+  let user = await User.findOne({ email });
+  if (user?.emailVerified) throw badRequest('Unable to register this account. Try signing in.');
+  if (user && !(await user.matchPassword(password))) throw badRequest('Unable to register this account.');
+  if (!user) user = await User.create({ name, email, password });
+  const challengeId = await sendChallenge(user, 'verify-email');
+  res.status(201).json({ requiresVerification: true, challengeId, message: 'Enter the code sent to your email.' });
 });
+
+export const verifyEmail = asyncHandler(async (req, res) => {
+  const email = validateEmail(req.body.email);
+  const user = await User.findOne({ email });
+  if (!user) throw badRequest('Invalid verification request.');
+  await verifyChallenge(req.body.challengeId, req.body.code, user._id, 'verify-email');
+  user.emailVerified = true;
+  await user.save();
+  res.json({ _id: user._id, name: user.name, email: user.email, token: await issueSession(res, user, 'user') });
+});
+
+export const getMe = (req, res) => res.json({ _id: req.user._id, name: req.user.name, email: req.user.email, token: 'user-session' });
 
 const serializeCart = async userId => {
   const user = await User.findById(userId).populate('cart.product');
@@ -141,7 +142,9 @@ export const googleLogin = async (req, res) => {
       audience: process.env.GOOGLE_CLIENT_ID,
     });
     const payload = ticket.getPayload();
-    const { sub, email, name } = payload;
+    if (!payload.email_verified || !payload.sub) throw new Error('Unverified Google account');
+    const { sub, name } = payload;
+    const email = validateEmail(payload.email);
 
     let user = await User.findOne({ email });
     if (!user) {
@@ -149,16 +152,23 @@ export const googleLogin = async (req, res) => {
         name,
         email,
         googleId: sub,
-        password: Math.random().toString(36),
+        emailVerified: true,
+        password: (await import('node:crypto')).randomBytes(32).toString('hex'),
       });
     }
+
+    if (user.googleId && user.googleId !== sub) throw new Error('Account mismatch');
+    if (!user.emailVerified) user.password = (await import('node:crypto')).randomBytes(32).toString('hex');
+    user.googleId = sub;
+    user.emailVerified = true;
+    await user.save();
 
     res.json({
       _id: user._id,
       name: user.name,
       email: user.email,
       isAdmin: user.isAdmin,
-      token: generateToken(user._id),
+      token: await issueSession(res, user, 'user'),
     });
   } catch (err) {
     res.status(401).json({ message: 'Google login failed' });

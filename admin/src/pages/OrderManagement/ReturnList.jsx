@@ -27,7 +27,7 @@ const ReturnList = () => {
   const [error, setError] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
 
-  const API_BASE_URL = process.env.REACT_APP_API_BASE_URL || 'http://localhost:5001';
+  const API_BASE_URL = process.env.REACT_APP_API_BASE_URL || '';
 
   const fetchReturns = useCallback(async () => {
     if (!token) return;
@@ -38,6 +38,7 @@ const ReturnList = () => {
         ? `${API_BASE_URL}/api/returns/admin/list?status=${statusFilter}`
         : `${API_BASE_URL}/api/returns/admin/list`;
       const res = await fetch(url, {
+          credentials: 'include',
         headers: { Authorization: `Bearer ${token}` },
       });
       if (!res.ok) {
@@ -60,6 +61,7 @@ const ReturnList = () => {
   const updateStatus = async (id, status) => {
     try {
       const res = await fetch(`${API_BASE_URL}/api/returns/admin/${id}/status`, {
+          credentials: 'include',
         method: 'PATCH',
         headers: {
           'Content-Type': 'application/json',

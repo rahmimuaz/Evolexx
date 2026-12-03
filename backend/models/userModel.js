@@ -3,6 +3,9 @@ import bcrypt from 'bcryptjs';
 
 const userSchema = mongoose.Schema(
   {
+    emailVerified: { type: Boolean, default: false },
+    googleId: { type: String, sparse: true, unique: true },
+    securityRevision: { type: Number, default: 0 },
     name: {
       type: String,
       required: true,
@@ -11,6 +14,9 @@ const userSchema = mongoose.Schema(
       type: String,
       required: true,
       unique: true,
+      lowercase: true,
+      trim: true,
+      match: /^[^\s@<>(),;:]+@[^\s@<>(),;:]+\.[^\s@<>(),;:]+$/,
     },
     password: {
       type: String,
@@ -57,7 +63,8 @@ userSchema.pre('save', async function (next) {
   if (!this.isModified('password')) {
     return next();
   }
-  const salt = await bcrypt.genSalt(10);
+  if (this.password.length < 12 || Buffer.byteLength(this.password) > 72) throw new Error('Password must be 12–72 bytes.');
+  const salt = await bcrypt.genSalt(12);
   this.password = await bcrypt.hash(this.password, salt);
 });
 

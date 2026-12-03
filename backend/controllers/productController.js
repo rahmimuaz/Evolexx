@@ -1,3 +1,4 @@
+import { escapeRegex } from '../utils/validation.js';
 // backend/controllers/productController.js
 
 import Product from '../models/Product.js';
@@ -120,7 +121,7 @@ export const getProducts = async (req, res) => {
     res.status(200).json(serializedProducts);
   } catch (error) {
     console.error('Error fetching products:', error);
-    res.status(500).json({ message: 'Server error: ' + error.message });
+    res.status(500).json({ message: 'Request could not be completed.' });
   }
 };
 
@@ -163,7 +164,7 @@ export const getProduct = async (req, res) => {
     res.status(200).json(product);
   } catch (error) {
     console.error('Error fetching product:', error);
-    res.status(500).json({ message: 'Server error: ' + error.message });
+    res.status(500).json({ message: 'Request could not be completed.' });
   }
 };
 
@@ -205,7 +206,7 @@ export const getProductBySlug = async (req, res) => {
     res.status(200).json(product);
   } catch (error) {
     console.error('Error fetching product by slug:', error);
-    res.status(500).json({ message: 'Server error: ' + error.message });
+    res.status(500).json({ message: 'Request could not be completed.' });
   }
 };
 
@@ -661,7 +662,7 @@ export const deleteProduct = async (req, res) => {
 
   } catch (error) {
     console.error('Error deleting product:', error);
-    res.status(500).json({ message: 'Server error: ' + error.message });
+    res.status(500).json({ message: 'Request could not be completed.' });
   }
 };
 
@@ -728,7 +729,7 @@ export const getProductsByCategory = async (req, res) => {
     res.status(200).json(serializedProducts);
   } catch (error) {
     console.error('Error fetching products by category:', error);
-    res.status(500).json({ message: 'Server error: ' + error.message });
+    res.status(500).json({ message: 'Request could not be completed.' });
   }
 };
 
@@ -824,7 +825,7 @@ export const addReview = async (req, res) => {
     if (error.name === 'ValidationError') {
       return res.status(400).json({ message: error.message }); // Mongoose validation errors
     }
-    res.status(500).json({ message: 'Server error: ' + error.message });
+    res.status(500).json({ message: 'Request could not be completed.' });
   }
 };
 
@@ -847,7 +848,7 @@ export const getReviews = async (req, res) => {
 
   } catch (error) {
     console.error('Error fetching reviews:', error);
-    res.status(500).json({ message: 'Server error: ' + error.message });
+    res.status(500).json({ message: 'Request could not be completed.' });
   }
 };
 
@@ -858,7 +859,7 @@ export const getLowStockProducts = async (req, res) => {
     res.status(200).json(products);
   } catch (error) {
     console.error('Error fetching low stock products:', error);
-    res.status(500).json({ message: 'Server error: ' + error.message });
+    res.status(500).json({ message: 'Request could not be completed.' });
   }
 };
 
@@ -869,7 +870,7 @@ export const getOutOfStockProducts = async (req, res) => {
     res.status(200).json(products);
   } catch (error) {
     console.error('Error fetching out of stock products:', error);
-    res.status(500).json({ message: 'Server error: ' + error.message });
+    res.status(500).json({ message: 'Request could not be completed.' });
   }
 };
 
@@ -877,17 +878,18 @@ export const getOutOfStockProducts = async (req, res) => {
 export const searchProducts = async (req, res) => {
   try {
     const { query } = req.query;
+    if (typeof query !== 'string' || query.length > 100) return res.status(400).json({ message: 'Search must contain at most 100 characters.' });
     if (!query || query.trim() === '') {
       return res.status(200).json([]); // Return empty array if query is empty
     }
     // Use regex for case-insensitive partial matching
     const products = await Product.find({
-      name: { $regex: query, $options: 'i' }
-    });
+      name: { $regex: escapeRegex(query.trim()), $options: 'i' }
+    }).limit(50).maxTimeMS(2000);
     res.status(200).json(products);
   } catch (error) {
     console.error('Search error:', error);
-    res.status(500).json({ message: 'Server error: ' + error.message });
+    res.status(500).json({ message: 'Request could not be completed.' });
   }
 };
 
@@ -901,7 +903,7 @@ export const getNewArrivals = async (req, res) => {
     res.status(200).json(products);
   } catch (error) {
     console.error('Error fetching new arrivals:', error);
-    res.status(500).json({ message: 'Server error: ' + error.message });
+    res.status(500).json({ message: 'Request could not be completed.' });
   }
 };
 
@@ -932,7 +934,7 @@ export const toggleNewArrival = async (req, res) => {
     res.status(200).json(product);
   } catch (error) {
     console.error('Error toggling new arrival:', error);
-    res.status(500).json({ message: 'Server error: ' + error.message });
+    res.status(500).json({ message: 'Request could not be completed.' });
   }
 };
 
@@ -953,7 +955,7 @@ export const updateNewArrivalsOrder = async (req, res) => {
     res.status(200).json({ message: 'New arrivals order updated successfully' });
   } catch (error) {
     console.error('Error updating new arrivals order:', error);
-    res.status(500).json({ message: 'Server error: ' + error.message });
+    res.status(500).json({ message: 'Request could not be completed.' });
   }
 };
 
@@ -976,7 +978,7 @@ export const updateProductsOrder = async (req, res) => {
     res.status(200).json({ message: 'Products order updated successfully' });
   } catch (error) {
     console.error('Error updating products order:', error);
-    res.status(500).json({ message: 'Server error: ' + error.message });
+    res.status(500).json({ message: 'Request could not be completed.' });
   }
 };
 
@@ -988,6 +990,6 @@ export const getProductsSorted = async (req, res) => {
     res.status(200).json(products);
   } catch (error) {
     console.error('Error fetching sorted products:', error);
-    res.status(500).json({ message: 'Server error: ' + error.message });
+    res.status(500).json({ message: 'Request could not be completed.' });
   }
 };

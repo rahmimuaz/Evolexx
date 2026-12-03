@@ -3,6 +3,8 @@ import mongoose from 'mongoose';
 
 const toBeShippedSchema = mongoose.Schema(
   {
+    securityRevision: { type: Number, default: 0 },
+    stockRestored: { type: Boolean, default: false },
     orderId: { // Reference to the original Order _id
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Order',
@@ -42,6 +44,7 @@ const toBeShippedSchema = mongoose.Schema(
       type: String,
       required: true,
     },
+    bankTransferProof: String,
     paymentMethod: {
       type: String,
       required: true,

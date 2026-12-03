@@ -49,6 +49,7 @@ const OrderList = () => {
 
     try {
       const response = await fetch(`${API_BASE_URL}/api/orders`, {
+          credentials: 'include',
         headers: {
           'Authorization': `Bearer ${token}`,
         },
@@ -81,6 +82,7 @@ const OrderList = () => {
     }
     try {
       const response = await fetch(`${API_BASE_URL}/api/orders/${orderId}/status`, {
+          credentials: 'include',
         method: 'PATCH',
         headers: {
           'Content-Type': 'application/json',
@@ -130,6 +132,7 @@ const OrderList = () => {
     }
     try {
       const response = await fetch(`${API_BASE_URL}/api/orders/${orderToDelete}`, {
+          credentials: 'include',
         method: 'DELETE',
         headers: {
           'Authorization': `Bearer ${token}`,
@@ -474,7 +477,8 @@ const OrderList = () => {
                           <div>
                             <strong style={{ color: '#0f172a', fontSize: '0.875rem' }}>Payment Method:</strong>
                             <div style={{ color: '#64748b', fontSize: '0.875rem', marginTop: '0.25rem' }}>
-                              {order.paymentMethod === 'cod' ? 'Cash on Delivery' :
+                              {order.bankTransferProof && /^[a-f0-9]{24}$/.test(order.bankTransferProof) && <a href={`${API_BASE_URL}/api/upload/admin/bank-transfer-proof/${order.bankTransferProof}`} target="_blank" rel="noopener noreferrer">Download receipt </a>}
+                               {order.paymentMethod === 'cod' ? 'Cash on Delivery' :
                                order.paymentMethod === 'card' ? 'Card Payment' :
                                order.paymentMethod === 'bank_transfer' ? 'Bank Transfer' : 'N/A'}
                             </div>
@@ -489,7 +493,7 @@ const OrderList = () => {
                                     ? item.selectedVariation.images[0]
                                     : (item.image || (item.product?.images && item.product.images.length > 0 ? item.product.images[0] : null));
                                   
-                                  const API_BASE_URL = process.env.REACT_APP_API_BASE_URL || 'http://localhost:5000';
+                                  const API_BASE_URL = process.env.REACT_APP_API_BASE_URL || '';
                                   const imageUrl = itemImage 
                                     ? (itemImage.startsWith('http') ? itemImage : `${API_BASE_URL}/${itemImage}`)
                                     : null;

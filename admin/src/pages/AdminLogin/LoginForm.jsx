@@ -4,6 +4,8 @@ import { useNavigate } from 'react-router-dom';
 import './LoginForm.css';
 
 const LoginForm = () => {
+  const [challengeId, setChallengeId] = useState('');
+  const [code, setCode] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
@@ -22,17 +24,19 @@ const LoginForm = () => {
 
     try {
       const response = await fetch(`${API_BASE_URL}/api/admin/login`, {
+          credentials: 'include',
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({ email, password }),
+        body: JSON.stringify({ email, password, challengeId, code }),
       });
 
       const data = await response.json();
 
       if (response.ok) {
-        login(data.token);
+        if (data.requiresOtp) { setChallengeId(data.challengeId); return; }
+        login(data.token, data.user);
         navigate('/');
       } else {
         setError(data.message || 'Login failed. Please check your credentials.');
@@ -49,6 +53,7 @@ const LoginForm = () => {
       <div className="login-form-card">
         <h2 className="login-title">Admin Login</h2>
         <form onSubmit={handleSubmit} className="login-form-spacing">
+          {challengeId && <div><label htmlFor="otp">Email verification code</label><input id="otp" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} value={code} onChange={e => setCode(e.target.value)} required /></div>}
           <div>
             <label htmlFor="email" className="form-label">
               Email Address

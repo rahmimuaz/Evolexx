@@ -33,7 +33,7 @@ const Sidebar = ({ children }) => {
   const [showNotifications, setShowNotifications] = useState(false);
   const [alerts, setAlerts] = useState([]);
   const [unreadCount, setUnreadCount] = useState(0);
-  const { logout } = useAuth();
+  const { logout, adminUser } = useAuth();
   const navigate = useNavigate();
   const API_BASE_URL = process.env.REACT_APP_API_BASE_URL;
 
@@ -262,14 +262,14 @@ const Sidebar = ({ children }) => {
             {isSidebarOpen && <span className="sidebar-text">Customers</span>}
           </NavLink>
 
-          <NavLink
+          {adminUser?.role === 'super_admin' && <NavLink
             to="/register"
             className={({ isActive }) => `sidebar-link ${isActive ? 'active' : ''}`}
             title="Register Admin"
           >
             <span className="sidebar-icon"><FontAwesomeIcon icon={faUser} /></span>
             {isSidebarOpen && <span className="sidebar-text">Register Admin</span>}
-          </NavLink>
+          </NavLink>}
 
           {/* Settings Section */}
           <div className="sidebar-section-title">

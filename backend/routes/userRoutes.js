@@ -1,9 +1,14 @@
+import { logout } from '../services/sessions.js';
+import { verifyEmail, getMe } from '../controllers/userController.js';
 import express from 'express';
 const router = express.Router();
 import { authUser, registerUser, addToCart, updateCartItemQuantity, removeFromUserCart, getUserCart, clearUserCart, googleLogin } from '../controllers/userController.js';
 import { protect } from '../middleware/authMiddleware.js';
 
 router.post('/login', authUser);
+router.post('/logout', logout('user'));
+router.post('/verify-email', verifyEmail);
+router.get('/me', protect, getMe);
 router.route('/').post(registerUser);
 router.post('/google-login', googleLogin);
 

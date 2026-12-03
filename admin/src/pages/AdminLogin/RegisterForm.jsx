@@ -11,7 +11,7 @@ const RegisterForm = () => {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
-  const { token } = useAuth();
+  const { token, adminUser } = useAuth();
   const navigate = useNavigate();
 
   // Define the API base URL from environment variables
@@ -31,6 +31,7 @@ const RegisterForm = () => {
     try {
       // Use the API_BASE_URL here
       const response = await fetch(`${API_BASE_URL}/api/admin/register`, {
+          credentials: 'include',
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -54,6 +55,7 @@ const RegisterForm = () => {
     }
   };
 
+  if (adminUser?.role !== 'super_admin') return <p>Only the store owner can create administrator accounts.</p>;
   return (
     <div className="register-page-container">
       <div className="register-form-card">
@@ -94,7 +96,7 @@ const RegisterForm = () => {
               Password
             </label>
             <input
-              type="password"
+              type="password" minLength={12}
               id="password"
               name="password"
               value={password}
@@ -109,7 +111,7 @@ const RegisterForm = () => {
               Confirm Password
             </label>
             <input
-              type="password"
+              type="password" minLength={12}
               id="confirmPassword"
               name="confirmPassword"
               value={confirmPassword}

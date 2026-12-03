@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useParams } from 'react-router-dom';
-import axios from 'axios';
+import axios from '../../utils/api.js';
 import { FaDownload, FaSpinner } from 'react-icons/fa';
 import './InvoiceView.css';
 
@@ -19,7 +19,7 @@ const InvoiceView = () => {
 
   const fetchInvoice = async () => {
     try {
-      const response = await axios.get(`${API_BASE_URL}/api/local-sales/${id}`);
+      const response = await axios.get(`${API_BASE_URL}/api/local-sales/${id}?token=${encodeURIComponent(new URLSearchParams(window.location.search).get('token') || '')}`);
       setInvoice(response.data);
     } catch (err) {
       setError(err.response?.data?.message || 'Invoice not found');
@@ -63,8 +63,7 @@ const InvoiceView = () => {
       doc.setFontSize(10);
       yPos += 8;
       doc.text(`Name: ${invoice.customerName}`, margin, yPos);
-      yPos += 6;
-      doc.text(`Phone: ${invoice.customerPhone}`, margin, yPos);
+      if (invoice.customerPhone) { yPos += 6; doc.text(`Phone: ${invoice.customerPhone}`, margin, yPos); }
       if (invoice.customerEmail) {
         yPos += 6;
         doc.text(`Email: ${invoice.customerEmail}`, margin, yPos);
@@ -183,7 +182,7 @@ const InvoiceView = () => {
           <h2>Customer Details</h2>
           <div className="customer-details">
             <p><strong>Name:</strong> {invoice.customerName}</p>
-            <p><strong>Phone:</strong> {invoice.customerPhone}</p>
+            {invoice.customerPhone && <p><strong>Phone:</strong> {invoice.customerPhone}</p>}
             {invoice.customerEmail && <p><strong>Email:</strong> {invoice.customerEmail}</p>}
             {invoice.customerAddress && <p><strong>Address:</strong> {invoice.customerAddress}</p>}
           </div>

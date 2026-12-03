@@ -1,5 +1,5 @@
 import React, { createContext, useState, useContext, useEffect } from 'react';
-import axios from 'axios';
+import axios from '../utils/api.js';
 import { toast } from 'react-toastify';
 import { useUser } from './UserContext';
 

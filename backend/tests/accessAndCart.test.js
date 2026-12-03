@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import jwt from 'jsonwebtoken';
+import Session from '../models/Session.js';
 import User from '../models/userModel.js';
 import Admin from '../models/Admin.js';
 import Product from '../models/Product.js';
@@ -37,13 +37,12 @@ test('every product mutation and admin registration requires admin protection be
 });
 
 test('customer tokens and inactive admins cannot use admin endpoints', async t => {
-  const secret = 'test-secret-only';
-  process.env.JWT_SECRET = secret;
-  let result = await invoke(adminProtect, { headers: { authorization: `Bearer ${jwt.sign({ id: 'customer' }, secret)}` } });
+  let result = await invoke(adminProtect, { headers: {}, cookies: { evolexx_user: 'a'.repeat(64) } });
   assert.equal(result.res.statusCode, 401);
   assert.ok(result.error);
+  t.mock.method(Session, 'findOne', async () => ({ actor: 'admin' }));
   t.mock.method(Admin, 'findById', () => ({ select: async () => ({ isActive: false }) }));
-  result = await invoke(adminProtect, { headers: { authorization: `Bearer ${jwt.sign({ id: 'admin', role: 'admin' }, secret)}` } });
+  result = await invoke(adminProtect, { headers: {}, cookies: { evolexx_admin: 'a'.repeat(64) } });
   assert.equal(result.res.statusCode, 401);
   assert.ok(result.error);
 });

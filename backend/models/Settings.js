@@ -20,7 +20,7 @@ const settingsSchema = new mongoose.Schema({
 });
 
 // Index for faster lookups
-settingsSchema.index({ key: 1 });
+
 
 // Pre-save hook to update updatedAt
 settingsSchema.pre('save', function(next) {

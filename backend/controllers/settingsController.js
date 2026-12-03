@@ -63,7 +63,7 @@ export const getHeroVideo = async (req, res) => {
     res.status(200).json(response);
   } catch (error) {
     console.error('Error fetching hero video settings:', error);
-    res.status(500).json({ message: 'Server error: ' + error.message });
+    res.status(500).json({ message: 'Request could not be completed.' });
   }
 };
 
@@ -138,7 +138,7 @@ export const updateHeroVideo = async (req, res) => {
     });
   } catch (error) {
     console.error('Error updating hero video settings:', error);
-    res.status(500).json({ message: 'Server error: ' + error.message });
+    res.status(500).json({ message: 'Request could not be completed.' });
   }
 };
 
@@ -236,6 +236,6 @@ export const deleteHeroVideo = async (req, res) => {
     });
   } catch (error) {
     console.error('Error deleting hero video:', error);
-    res.status(500).json({ message: 'Server error: ' + error.message });
+    res.status(500).json({ message: 'Request could not be completed.' });
   }
 };

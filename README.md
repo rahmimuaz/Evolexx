@@ -14,6 +14,8 @@ A full-stack e-commerce platform for mobile devices and accessories built with t
 
 ## Setup Instructions
 
+Use Node 24 (`nvm install && nvm use` from the repository root). The previous Node 18 deployment configuration has been replaced. Frontends now use Vite; builds still go into `build/`.
+
 ### Backend Setup
 
 1. Navigate to the backend directory:
@@ -23,7 +25,7 @@ A full-stack e-commerce platform for mobile devices and accessories built with t
 
 2. Install dependencies:
    ```bash
-   npm install
+   npm ci
    ```
 
 3. Create a `.env` file based on `.env.example`:
@@ -34,8 +36,8 @@ A full-stack e-commerce platform for mobile devices and accessories built with t
 4. Update the `.env` file with your actual values:
    ```
    MONGODB_URI=your_mongodb_connection_string_here
-   PORT=5000
-   JWT_SECRET=your_jwt_secret_key_here
+   PORT=5001
+   ALLOWED_ORIGINS=http://localhost:3000,http://localhost:3001
    ```
 
 5. Start the backend server:
@@ -47,11 +49,11 @@ A full-stack e-commerce platform for mobile devices and accessories built with t
 
 Order creation uses MongoDB transactions to reserve inventory and save the order together. Use MongoDB Atlas or a replica set (including a single-node replica set for local development); a standalone MongoDB server does not support this checkout flow.
 
-There is no automatic default administrator or public admin registration. For a new database with no administrators, set `BOOTSTRAP_ADMIN_EMAIL`, `BOOTSTRAP_ADMIN_USERNAME`, and `BOOTSTRAP_ADMIN_PASSWORD` (at least 12 characters) in your local environment, then run `npm run bootstrap-admin` from `backend/`. Remove these bootstrap variables afterward. Existing administrators can create accounts through **Customer Management → Add admin** without switching their own session.
+There is no automatic default administrator or public admin registration. For a new database with no administrators, set `BOOTSTRAP_ADMIN_EMAIL`, `BOOTSTRAP_ADMIN_USERNAME`, and `BOOTSTRAP_ADMIN_PASSWORD` (at least 12 characters) in your local environment, then run `npm run bootstrap-admin` from `backend/`. Remove these bootstrap variables afterward. Only administrators with the `super_admin` role can create accounts through **Customer Management → Add admin** without switching their own session.
 
-Both frontends require `REACT_APP_API_BASE_URL` to point at the backend. Deploy the client and backend changes together: cart updates now use the cart line's `_id` (`cartItemId`) instead of the product ID, so different variations remain independent.
+Both frontends use same-origin `/api` requests. Vite proxies to localhost:5001 during development, and each frontend’s `vercel.json` forwards production API requests to Railway. `REACT_APP_API_BASE_URL` is deliberately ignored by the build to keep session cookies first-party. Deploy the client and backend changes together: cart updates now use the cart line's `_id` (`cartItemId`) instead of the product ID, so different variations remain independent.
 
-Run backend regression tests with `cd backend && npm test`. Tests use mocked database operations and do not connect to MongoDB or send email. Verify checkout against a test replica set before production deployment.
+Run backend regression tests with `cd backend && npm test`. Tests include an isolated, temporary MongoDB replica set and HTTP integration checks. The first run downloads MongoDB; no production database connection or email delivery is used.
 
 Card payment is unavailable until a real payment provider is integrated. The footer links to social updates instead of claiming to save newsletter subscriptions.
 
@@ -64,7 +66,7 @@ Card payment is unavailable until a real payment provider is integrated. The foo
 
 2. Install dependencies:
    ```bash
-   npm install
+   npm ci
    ```
 
 3. Start the admin dashboard:
@@ -81,7 +83,7 @@ Card payment is unavailable until a real payment provider is integrated. The foo
 
 2. Install dependencies:
    ```bash
-   npm install
+   npm ci
    ```
 
 3. Start the client application:
@@ -254,3 +256,57 @@ Card payment is unavailable until a real payment provider is integrated. The foo
 - ✅ Improved authentication middleware
 - ✅ Added proper error handling
 - ✅ Created .env.example template
+
+
+## Security update — 2026-12-03
+
+Implemented controls:
+
+- HttpOnly cookie sessions stored as hashes in MongoDB, expiring after 24 hours for customers and 8 hours for admins. Logout revokes the session. Local storage holds only a non-secret UI marker; previous JWTs are no longer accepted.
+- Customer email verification and mandatory admin email codes. Codes expire after 10 minutes, allow five attempts, and are single use. Email delivery failures fail closed. Existing customers verify on their next successful password login; Google login requires a verified Google email.
+- Exact allowed origins, CSRF protection for browser writes, shared MongoDB rate limits, bounded request bodies, operator rejection, escaped literal search, and escaped email HTML.
+- Transactional stock reservation/restoration/local sales; terminal declined orders cannot be reopened. Pending, unpaid orders expire after 24 hours; the server checks every minute. Customers may hold at most three pending orders. `npm run expire-orders` runs one cleanup batch manually.
+- Return quantities are positive integers with unique item indexes, checked against pending, approved, received, and refunded claims. Parent-order writes serialize simultaneous claims. Historical returns lacking item indexes require staff review before additional claims. Updating a return to “refunded” records an administrative status; it does not transfer money.
+- Receipt signatures are checked, receipts are stored as authenticated Cloudinary assets, and ownership/one-time use is enforced at checkout. Admin receipt downloads are authorized and expire after 60 seconds. Receipt files never have permanent public URLs in new orders.
+- Invoice links require a random share token and omit contact details, staff identities, and internal notes. Generating a new QR/share link invalidates the previous link. Existing untokenized links intentionally stop working; staff regenerate them from Local Sales.
+- Vercel CSP, frame restrictions, no-sniff, referrer policy, and HTTPS headers. API security headers use Helmet. Production source maps are disabled.
+- Vulnerable dependencies updated; Create React App and unused Firebase/storage/JWT dependencies removed. Exact direct package versions and lockfiles are committed for reproducibility.
+
+### Required production actions
+
+These actions have NOT been performed by the local code changes:
+
+1. **Rotate exposed credentials before deployment.** Previously tracked `.env` files are removed from the Git index but preserved locally. Rotate the MongoDB database user password, Cloudinary API credentials, email app password, Google OAuth client secret, and any Resend or other secrets ever committed. Update Railway/hosting secrets and your local `.env` through the providers’ consoles. Revoke old credentials; changing Git files alone does not revoke them. JWT signing is no longer used, so remove the old JWT secret from deployment settings. Review provider audit logs for unauthorized access.
+2. **Clean repository history after rotation.** Coordinate with collaborators, back up the repository, and use a fresh mirror with `git filter-repo --path backend/.env --path client/.env --path admin/.env --invert-paths`. Inspect the result before any force push; collaborators must reclone. No history rewrite or force push has been performed here. Check forks, CI logs, artifacts, and cached copies too.
+3. **Configure the deployment together.** Use Node 24 and a MongoDB replica set/Atlas. Set `NODE_ENV=production`, exact storefront and admin origins in `ALLOWED_ORIGINS` (comma separated, no trailing slash), `CLIENT_URL`/`SITE_URL` to the storefront, and `SESSION_SAME_SITE=lax`. Verify the Railway destination in both frontend Vercel configs. Select Vite and `build/` for both frontend projects. Set `TRUST_PROXY_HOPS` to the verified proxy chain length in your deployment; do not blindly trust arbitrary forwarded addresses. Verify rate limiting from the public URL before release.
+4. **Verify email delivery and the owner role.** Configure a production-capable email provider (Resend with a verified sender, or SMTP if supported by hosting). Admin login now requires email access. Ensure the correct existing administrator has `super_admin` before rollout; an authorized database operator can run `OWNER_ADMIN_EMAIL=owner@example.com node scripts/setOwner.js` from `backend/`. This targets one existing account and revokes its sessions. For a fresh database use `npm run bootstrap-admin` instead. Never leave bootstrap credentials in hosting settings.
+5. **Reconcile historical data.** Existing public Cloudinary receipts remain public until migrated or removed at Cloudinary and caches invalidated. Move retained receipts to authenticated assets and create owner-bound `PaymentProof` records; replace matching order/shipment references. Reconcile older pending reservations lacking `reserveExpiresAt`, any inventory already affected by repeated decline/delete, and legacy return items without indexes. Back up and review before data changes. No production records or old Cloudinary assets have been changed.
+6. **Staging verification before release.** Verify real email codes, Google login, product/video uploads, private receipt download, invoice PDF/share links, same-origin cookie forwarding, order creation/acceptance/shipping/returns, and headers through the deployed proxy. Local tests mock browser API traffic and do not validate real provider delivery or production hosting. Keep database backups and review application/provider access logs.
+
+Cloudinary access configuration follows its [media access-control documentation](https://cloudinary.com/documentation/control_access_to_media). Router compatibility should be checked against the [official changelog](https://reactrouter.com/changelog) when upgrading further.
+
+### Verified locally
+
+On Node 24.23.0: **31 backend tests passed**, including real MongoDB transaction/concurrency tests; **3 customer browser tests and 1 admin browser test passed**, including invoice PDF export. Both production builds passed. `npm audit` reported **0 known vulnerabilities** for backend, client, and admin after the updates. `git diff --check` passed. These results apply to the local working tree, not to the currently deployed website; the GitHub workflow has been added but has not yet run remotely.
+
+### Validation commands
+
+```sh
+cd backend
+npm ci
+npm test
+npm audit
+# Separate terminals/directories:
+cd ../client
+npm ci
+npm run build
+npm test
+npm audit
+cd ../admin
+npm ci
+npm run build
+npm test
+npm audit
+```
+
+Frontend tests use Playwright with a fresh Chrome profile, local preview server, and mocked API responses. Install Chrome, or run `npx playwright install chromium` and use `PLAYWRIGHT_CHANNEL=chromium npm test`. Backend integration tests download an isolated MongoDB binary on first run and require local loopback networking. Never point these tests at production.

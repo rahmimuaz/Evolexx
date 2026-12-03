@@ -45,7 +45,8 @@ const AdminDashboard = () => {
 
       // Fetch all necessary data
       const [ordersRes, productsRes] = await Promise.all([
-        fetch(`${API_BASE_URL}/api/orders`, { headers: { Authorization: `Bearer ${token}` } }),
+        fetch(`${API_BASE_URL}/api/orders`, {
+          credentials: 'include', headers: { Authorization: `Bearer ${token}` } }),
         fetch(`${API_BASE_URL}/api/products`)
       ]);
 
