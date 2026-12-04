@@ -144,6 +144,22 @@ test('acceptance atomically creates one shipment and prevents further restocking
   assert.equal((await patch(`/api/orders/${o.id}/status`, { status: 'declined' })).status, 400);
   assert.equal((await Product.findById(p.id)).stock, 5);
 });
+test('original confirmation links remain owner-protected after acceptance, shipping and delivery', async () => {
+  const p = await product(), o = await order(p);
+  const accepted = await patch(`/api/orders/${o.id}/status`, { status: 'accepted' });
+  assert.equal(accepted.status, 200);
+  const shipmentId = accepted.body._id;
+  for (const status of ['accepted', 'shipped', 'delivered']) {
+    if (status !== 'accepted') assert.equal((await patch(`/api/tobeshipped/${shipmentId}/status`, { status })).status, 200);
+    const tracked = await request(app).get(`/api/orders/${o.id}`).set('Cookie', customerCookie);
+    assert.equal(tracked.status, 200);
+    assert.equal(tracked.body.status, status);
+    assert.equal(tracked.body.shippingAddress.email, address.email);
+    assert.equal(tracked.body.shipmentId, shipmentId);
+    const strangerCookie = await cookie(other, 'user');
+    assert.equal((await request(app).get(`/api/orders/${o.id}`).set('Cookie', strangerCookie)).status, 403);
+  }
+});
 test('authenticated upload rejects spoofed image contents before contacting storage', async () => {
   const response = await request(app).post('/api/upload/bank-transfer-proof')
     .set('Origin', 'http://localhost:3000').set('Cookie', customerCookie)

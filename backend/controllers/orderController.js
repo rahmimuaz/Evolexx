@@ -70,10 +70,23 @@ export const getOrders = asyncHandler(async (req, res) => {
 // @route   GET /api/orders/:id
 // @access  Private
 export const getOrderById = asyncHandler(async (req, res) => {
-  const order = await Order.findById(req.params.id)
+  let order = await Order.findById(req.params.id)
     .populate('user', 'name email')
     .populate('orderItems.product') // Ensure product details are populated
     .lean(); // Use lean() to get plain objects
+
+  // Confirmation emails retain the original order ID after acceptance moves
+  // the record into ToBeShipped. Preserve that owner-protected tracking URL.
+  if (!order) {
+    const shipment = await ToBeShipped.findOne({ orderId: req.params.id })
+      .populate('user', 'name email').populate('orderItems.product').lean();
+    if (shipment) order = {
+      ...shipment,
+      _id: shipment.orderId,
+      shipmentId: shipment._id,
+      shippingAddress: { fullName: shipment.customerName, email: shipment.email, phone: shipment.mobileNumber, address: shipment.address, city: shipment.city, postalCode: shipment.postalCode },
+    };
+  }
 
   if (!order) {
     res.status(404);

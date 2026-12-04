@@ -7,7 +7,7 @@ export const originGuard = (req, res, next) => {
   if (!allowedOrigins().includes(req.headers.origin)) return res.status(403).json({ message: 'Untrusted request origin.' });
   next();
 };
-const limiter = (prefix, limit, windowMs) => rateLimit({ store: new MongoRateStore(prefix), limit, windowMs, standardHeaders: 'draft-8', legacyHeaders: false, message: { message: 'Too many requests. Please try again later.' } });
+const limiter = (prefix, limit, windowMs) => rateLimit({ store: new MongoRateStore(prefix), keyGenerator: req => req.rateLimitIdentity, limit, windowMs, standardHeaders: 'draft-8', legacyHeaders: false, message: { message: 'Too many requests. Please try again later.' } });
 export const apiLimit = limiter('api', 300, 60000);
 export const authLimit = limiter('auth', 15, 15 * 60000);
 export const uploadLimit = limiter('upload', 10, 60 * 60000);

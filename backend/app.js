@@ -1,6 +1,7 @@
 import 'dotenv/config';
 import helmet from 'helmet';
 import cookieParser from 'cookie-parser';
+import { proxyIdentity } from './middleware/proxyIdentity.js';
 import { allowedOrigins, originGuard, apiLimit, authLimit, uploadLimit, orderLimit, rejectOperators } from './middleware/security.js';
 import express from 'express';
 import cors from 'cors';
@@ -23,12 +24,12 @@ const app = express();
 
 if (process.env.NODE_ENV === 'production' && !process.env.ALLOWED_ORIGINS) throw new Error('ALLOWED_ORIGINS is required in production.');
 app.disable('x-powered-by');
-// Configure only the verified number of proxy hops; never trust every proxy.
-app.set('trust proxy', Number(process.env.TRUST_PROXY_HOPS || 0));
+if (process.env.REQUIRE_SIGNED_PROXY === 'true' && (!process.env.EDGE_PROXY_SECRET || process.env.EDGE_PROXY_SECRET.length < 32)) throw new Error('A strong EDGE_PROXY_SECRET is required.');
+app.set('trust proxy', false);
 app.use(helmet());
 app.use(cors({ origin: (origin, done) => done(null, !origin || allowedOrigins().includes(origin)), credentials: true }));
 app.use(cookieParser());
-app.use('/api', apiLimit, originGuard);
+app.use('/api', proxyIdentity, apiLimit, originGuard);
 app.use('/api/users/login', authLimit);
 app.use('/api/users/google-login', authLimit);
 app.use('/api/users/verify-email', authLimit);
