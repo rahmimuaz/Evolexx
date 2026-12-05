@@ -165,3 +165,9 @@
     font-size: 0.9rem;
   }
 }
+
+/* Reserve Poppins line boxes before the webfont arrives (including the modal).
+   The final font, spacing and card geometry are unchanged. */
+.register-title { line-height: 1.5; }
+.register-card .form-label,
+.modal-content:has(.register-title) .form-label { line-height: 1.5; }

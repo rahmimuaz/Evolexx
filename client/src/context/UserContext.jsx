@@ -1,4 +1,4 @@
-import React, { createContext, useState, useContext, useEffect } from 'react';
+import React, { createContext, useState, useContext, useEffect, useRef } from 'react';
 import axios from '../utils/api.js';
 import { toast } from 'react-toastify';
 
@@ -8,13 +8,17 @@ export const useUser = () => useContext(UserContext);
 const API_BASE_URL = process.env.REACT_APP_API_BASE_URL;
 
 export const UserProvider = ({ children }) => {
+  const sessionRevision = useRef(0);
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     localStorage.removeItem('userInfo'); // Discard legacy bearer credentials.
-    axios.get(`${API_BASE_URL}/api/users/me`).then(({ data }) => setUser(data))
-      .catch(() => setUser(null)).finally(() => setLoading(false));
+    const revision = sessionRevision.current;
+    axios.get(`${API_BASE_URL}/api/users/me`)
+      .then(({ data }) => { if (revision === sessionRevision.current) setUser(data); })
+      .catch(() => { if (revision === sessionRevision.current) setUser(null); })
+      .finally(() => setLoading(false));
   }, []);
 
   // Set up axios interceptor to handle session expiration (401 Unauthorized)
@@ -23,7 +27,7 @@ export const UserProvider = ({ children }) => {
       (response) => response,
       (error) => {
         // 401 = session expired, invalid token, or not authorized
-        if (error.response?.status === 401) {
+        if (error.response?.status === 401 && !error.config?.url?.endsWith('/api/users/me')) {
           const hadUser = !!localStorage.getItem('userInfo');
           // Clear user data
           localStorage.removeItem('userInfo');
@@ -52,6 +56,7 @@ export const UserProvider = ({ children }) => {
       );
       if (data.requiresVerification) return data;
       localStorage.setItem('userInfo', JSON.stringify(data));
+      sessionRevision.current += 1;
       setUser(data);
       toast.success('Login successful!');
       return data;
@@ -70,6 +75,7 @@ export const UserProvider = ({ children }) => {
       );
       if (data.requiresVerification) return data;
       localStorage.setItem('userInfo', JSON.stringify(data));
+      sessionRevision.current += 1;
       setUser(data);
       toast.success('Registration successful!');
       return data;
@@ -83,6 +89,7 @@ export const UserProvider = ({ children }) => {
     try { await axios.post(`${API_BASE_URL}/api/users/logout`); }
     catch { toast.error('Could not log out. Please try again.'); return false; }
     localStorage.removeItem('userInfo');
+    sessionRevision.current += 1;
     setUser(null);
     if (!silent) {
     toast.success('Logged out successfully');
@@ -96,6 +103,7 @@ export const UserProvider = ({ children }) => {
   // New function to update user state and localStorage (used for Google login)
   const setUserState = (userData) => {
     localStorage.setItem('userInfo', JSON.stringify(userData));
+    sessionRevision.current += 1;
     setUser(userData);
   };
 
@@ -107,7 +115,7 @@ export const UserProvider = ({ children }) => {
 
   return (
     <UserContext.Provider value={{ user, loading, login, register, verifyEmail, logout, getAuthToken, setUser: setUserState }}>
-      {!loading && children}
+      {children}
     </UserContext.Provider>
   );
 };

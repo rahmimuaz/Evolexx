@@ -5,7 +5,7 @@ import ScrollToTop from './components/ScrollToTop/ScrollToTop';
 import 'react-toastify/dist/ReactToastify.css';
 import './index.css';
 import ResponsiveNavbar from './components/Navbar/ResponsiveNavbar';
-import { UserProvider } from './context/UserContext';
+import { UserProvider, useUser } from './context/UserContext';
 import { CartProvider } from './context/CartContext';
 import Homepage from './pages/Home/Homepage'; // Keep Homepage eager loaded (main entry)
 import WhatsAppButton from './components/WhatsAppButton/WhatsAppButton';
@@ -47,6 +47,12 @@ const LoadingFallback = () => (
   </div>
 );
 
+// Preserve session initialization before mounting pages with private requests/redirects.
+function SessionReady({ children }) {
+  const { loading } = useUser();
+  return loading ? <LoadingFallback /> : children;
+}
+
 function App() {
   return (
     <Router>
@@ -62,15 +68,15 @@ function App() {
                 {/* Legacy ID-based routes for backwards compatibility */}
                 <Route path="/products/:id" element={<ProductDetail />} />
                 <Route path="/category/:slug" element={<CategoryPage />} />
-                <Route path="/cart" element={<Cart />} />
-                <Route path="/checkout" element={<Checkout />} />
-                <Route path="/card-payment" element={<CardPaymentPage />} />
-                <Route path="/order/:id" element={<OrderDetails />} />
+                <Route path="/cart" element={<SessionReady><Cart /></SessionReady>} />
+                <Route path="/checkout" element={<SessionReady><Checkout /></SessionReady>} />
+                <Route path="/card-payment" element={<SessionReady><CardPaymentPage /></SessionReady>} />
+                <Route path="/order/:id" element={<SessionReady><OrderDetails /></SessionReady>} />
                 <Route path="/login" element={<Login />} />
                 <Route path="/register" element={<Register />} />
                 <Route path="/homepage" element={<Homepage />} />
-                <Route path="/my-orders" element={<MyOrders />} />
-                <Route path="/tobeshipped/order/:id" element={<ToBeShippedDetailScreen />} />
+                <Route path="/my-orders" element={<SessionReady><MyOrders /></SessionReady>} />
+                <Route path="/tobeshipped/order/:id" element={<SessionReady><ToBeShippedDetailScreen /></SessionReady>} />
                 {/* Legal/Policy Pages */}
                 <Route path="/contact" element={<Contact />} />
                 <Route path="/refund-policy" element={<RefundPolicy />} />

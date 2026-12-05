@@ -4,6 +4,7 @@ import axios from '../../utils/api.js';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { useCart } from '../../context/CartContext';
 import './ProductDetail.css';
+import { responsiveImage } from '../../utils/responsiveImage';
 import Footer from '../../components/Footer/Footer';
 import { useUser } from '../../context/UserContext';
 import Modal from '../../components/Modal/Modal';
@@ -22,7 +23,7 @@ const ProductDetail = () => {
   const [quantity, setQuantity] = useState(1);
   const [mainImage, setMainImage] = useState('');
   const { addToCart } = useCart();
-  const { user } = useUser();
+  const { user, loading: authLoading } = useUser();
   const [reviews, setReviews] = useState([]);
   const [reviewRating, setReviewRating] = useState(5);
   const [reviewComment, setReviewComment] = useState('');
@@ -62,6 +63,9 @@ const ProductDetail = () => {
   }, [imagePreviewOpen]);
 
   useEffect(() => {
+    const controller = new AbortController();
+    setLoading(true);
+    setError(null);
     const fetchProduct = async () => {
       try {
         let response;
@@ -70,39 +74,47 @@ const ProductDetail = () => {
         if (identifier) {
           // Try slug endpoint first, fallback to ID endpoint
           try {
-            response = await axios.get(`${API_BASE_URL}/api/products/p/${identifier}`);
+            response = await axios.get(`${API_BASE_URL}/api/products/p/${identifier}`, { signal: controller.signal });
           } catch {
+            if (controller.signal.aborted) return;
             // Fallback to direct ID lookup
-            response = await axios.get(`${API_BASE_URL}/api/products/${identifier}`);
+            response = await axios.get(`${API_BASE_URL}/api/products/${identifier}`, { signal: controller.signal });
           }
         }
         
+        if (controller.signal.aborted) return;
         if (response?.data) {
           setProduct(response.data);
           setProductId(response.data._id);
           if (response.data.images && response.data.images.length > 0) {
             setMainImage(response.data.images[0]);
           }
-          // Fetch related products from same category
-          if (response.data.category) {
-            try {
-              const relatedRes = await axios.get(`${API_BASE_URL}/api/products/category/${response.data.category}`);
-              setRelatedProducts(relatedRes.data.filter(p => p._id !== response.data._id).slice(0, 5));
-            } catch {
-              setRelatedProducts([]);
-            }
-          }
+
         }
         setLoading(false);
       } catch (err) {
+        if (controller.signal.aborted) return;
         setError('Error fetching product details.');
         setLoading(false);
       }
     };
     fetchProduct();
+    return () => controller.abort();
   }, [slug, id, API_BASE_URL]);
 
-  // Scroll to top when product changes (when navigating to a new product)
+  // Recommendations must not delay the primary product or survive a route change.
+  useEffect(() => {
+    let active = true;
+    setRelatedProducts([]);
+    const controller = new AbortController();
+    if (product?.category) {
+      axios.get(`${API_BASE_URL}/api/products/category/${encodeURIComponent(product.category)}`, { signal: controller.signal })
+        .then(({ data }) => { if (active) setRelatedProducts(data.filter(p => p._id !== product._id).slice(0, 5)); })
+        .catch(() => { if (active) setRelatedProducts([]); });
+    }
+    return () => { active = false; controller.abort(); };
+  }, [product?._id, product?.category, API_BASE_URL]);
+
   useEffect(() => {
     if (product) {
       // Small delay to ensure page has rendered
@@ -1167,7 +1179,7 @@ const ProductDetail = () => {
               className={`pd-thumb ${mainImage === img ? 'active' : ''}`}
               onClick={() => handleThumbnailClick(img)}
             >
-              <img src={cleanImagePath(img)} alt={`${product.name} ${i + 1}`} onError={(e) => (e.target.src = '/logo192.png')} />
+              <img {...responsiveImage(cleanImagePath(img), { thumbnail: true, sizes: "80px" })} alt={`${product.name} ${i + 1}`} />
             </div>
               ))}
             </div>
@@ -1208,9 +1220,8 @@ const ProductDetail = () => {
                 {getCurrentImages().map((img, i) => (
                   <div key={i} className="pd-image-slider-item">
                     <img 
-                      src={cleanImagePath(img)} 
-                      alt={`${product.name} ${i + 1}`} 
-                      onError={(e) => (e.target.src = '/logo192.png')}
+                      {...responsiveImage(cleanImagePath(img), { priority: mainImage === img, sizes: "(max-width: 768px) 100vw, 50vw" })}
+                      alt={`${product.name} ${i + 1}`}
                     />
                   </div>
                 ))}
@@ -1598,12 +1609,14 @@ const ProductDetail = () => {
             <button 
               className="pd-add-cart-btn" 
               onClick={handleAddToCart}
+              disabled={authLoading}
             >
               ADD TO CART
             </button>
             <button 
               className="pd-buy-now-btn" 
               onClick={handleBuyNow}
+              disabled={authLoading}
             >
               BUY NOW
             </button>
@@ -1974,7 +1987,7 @@ const ProductDetail = () => {
                 }}
               >
                 <div className="pd-related-img">
-                  <img src={cleanImagePath(rp.images?.[0])} alt={rp.name} onError={(e) => (e.target.src = '/logo192.png')} />
+                  <img {...responsiveImage(cleanImagePath(rp.images?.[0]))} alt={rp.name} />
           </div>
                 <div className="pd-related-info">
                   <p className="pd-related-brand">{rp.details?.brand || rp.category}</p>

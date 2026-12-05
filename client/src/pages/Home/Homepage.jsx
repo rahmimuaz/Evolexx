@@ -3,6 +3,8 @@ import { Link } from 'react-router-dom';
 import './Homepage.css';
 import axios from '../../utils/api.js';
 import { FaSlidersH } from 'react-icons/fa';
+import HeroVideo from '../../components/Media/HeroVideo';
+import { responsiveImage } from '../../utils/responsiveImage';
 import Footer from '../../components/Footer/Footer';
 import WhatsAppButton from '../../components/WhatsAppButton/WhatsAppButton';
 
@@ -24,7 +26,6 @@ const Homepage = () => {
     mobileWebmUrl: '',
     enabled: true
   });
-  const [heroLoading, setHeroLoading] = useState(true);
 
   const productsPerPage = 12;
   const productSectionRef = useRef(null);
@@ -102,7 +103,6 @@ const Homepage = () => {
       const cached = sessionStorage.getItem('heroVideoSettings');
       if (cached) {
         setHeroVideo(JSON.parse(cached));
-        setHeroLoading(false);
         return;
       }
     } catch (e) { /* sessionStorage unavailable */ }
@@ -133,8 +133,6 @@ const Homepage = () => {
       }
     } catch (error) {
       // Use default values if API fails
-    } finally {
-      setHeroLoading(false);
     }
   };
 
@@ -393,64 +391,11 @@ const Homepage = () => {
     <div className="home">
       {/* Hero Section with Video Background */}
       <section className="banner">
-        {heroLoading ? (
-          <div className="hero-skeleton">
-            <div className="hero-skeleton-content">
-              <div className="skeleton skeleton-hero-logo" />
-              <div className="skeleton skeleton-hero-title1" />
-              <div className="skeleton skeleton-hero-title2" />
-              <div className="skeleton skeleton-hero-subtitle" />
-              <div className="skeleton skeleton-hero-btn" />
-              <div className="skeleton skeleton-hero-product" />
-            </div>
-          </div>
-        ) : (
-          <>
+        <>
             {/* Video Background - Only show if enabled and at least one video URL exists */}
             {heroVideo.enabled && (heroVideo.videoUrl || heroVideo.mobileVideoUrl) && (
               <div className="hero-video-container">
-                {/* Desktop Video - Hidden on mobile */}
-                {heroVideo.videoUrl && (
-                  <video 
-                    className="hero-video hero-video-desktop" 
-                    autoPlay 
-                    muted 
-                    loop 
-                    playsInline
-                    preload="metadata"
-                  >
-                    <source src={heroVideo.videoUrl} type="video/mp4" />
-                    Your browser does not support the video tag.
-                  </video>
-                )}
-                
-                {/* Mobile Video - Hidden on desktop */}
-                {heroVideo.mobileVideoUrl ? (
-                  <video 
-                    className="hero-video hero-video-mobile" 
-                    autoPlay 
-                    muted 
-                    loop 
-                    playsInline
-                    preload="metadata"
-                  >
-                    <source src={heroVideo.mobileVideoUrl} type="video/mp4" />
-                    Your browser does not support the video tag.
-                  </video>
-                ) : heroVideo.videoUrl ? (
-                  <video 
-                    className="hero-video hero-video-mobile" 
-                    autoPlay 
-                    muted 
-                    loop 
-                    playsInline
-                    preload="metadata"
-                  >
-                    <source src={heroVideo.videoUrl} type="video/mp4" />
-                    Your browser does not support the video tag.
-                  </video>
-                ) : null}
-                
+                <HeroVideo desktopSrc={heroVideo.videoUrl} mobileSrc={heroVideo.mobileVideoUrl} />
                 <div className="hero-video-overlay"></div>
               </div>
             )}
@@ -471,11 +416,10 @@ const Homepage = () => {
                 </Link>
               </div>
               <div className="hero-product-display">
-                <img src="/iPhone17ProMax.jpg" alt="iPhone 17 Pro" className="hero-product-image" />
+                <img src="/optimized/iPhone17ProMax.webp" width="509" height="63" fetchPriority="high" decoding="async" alt="iPhone 17 Pro" className="hero-product-image" />
               </div>
             </div>
-          </>
-        )}
+        </>
       </section>
 
       <section className="category-section" ref={categorySectionRef}>
@@ -484,22 +428,22 @@ const Homepage = () => {
         </div>
         <div className={`category-grid-custom ${categoryVisible ? 'visible' : ''}`}>
           <Link to="/category/mobile-phones" className="category-card tall">
-            <img src="/BrandNewPhone.jpg" alt="Brand New Phones" />
+            <img src="/optimized/BrandNewPhone.webp" width="462" height="617" loading="lazy" decoding="async" alt="Brand New Phones" />
             <div className="overlay-blur-bg"></div>
             <div className="overlay-text bottom"><p>Brand New Phone</p></div>
           </Link>
           <Link to="/category/preowned-phones" className="category-card square">
-            <img src="/PreOwnedPhone.jpg" alt="Pre-Owned Phones" />
+            <img src="/optimized/PreOwnedPhone.webp" width="466" height="298" loading="lazy" decoding="async" alt="Pre-Owned Phones" />
             <div className="overlay-blur-bg"></div>
             <div className="overlay-text bottom"><p>Pre Owned Phone</p></div>
           </Link>
           <Link to="/category/laptops" className="category-card square">
-            <img src="/Laptop.jpg" alt="Laptops" />
+            <img src="/optimized/Laptop.webp" width="465" height="301" loading="lazy" decoding="async" alt="Laptops" />
             <div className="overlay-blur-bg"></div>
             <div className="overlay-text bottom"><p>Laptop</p></div>
           </Link>
           <Link to="/category/mobile-accessories" className="category-card wide">
-            <img src="/MobileAccessories.jpg" alt="Mobile Accessories" />
+            <img src="/optimized/MobileAccessories.webp" width="1024" height="680" loading="lazy" decoding="async" srcSet="/optimized/MobileAccessories-480.webp 480w, /optimized/MobileAccessories.webp 1024w" sizes="(max-width: 768px) 90vw, 880px" alt="Mobile Accessories" />
             <div className="overlay-blur-bg"></div>
             <div className="overlay-text bottom"><p>Accessories</p></div>
           </Link>
@@ -548,7 +492,7 @@ const Homepage = () => {
                   >
                     <Link to={`/product/${product.slug || product._id}`} className="carousel-card-inner">
                       <div className="carousel-card-image">
-                        <img src={imageUrl} alt={product.name} onError={(e) => (e.target.src = '/logo192.png')} />
+                        <img {...responsiveImage(imageUrl)} alt={product.name} />
                       </div>
                       {isCenter && (
                         <div className="carousel-card-details">
@@ -673,7 +617,7 @@ const Homepage = () => {
 
               return (
                 <Link to={`/product/${product.slug || product._id}`} className="product-card" key={product._id}>
-                  <img src={imageUrl} alt={product.name} onError={(e) => (e.target.src = '/logo192.png')} />
+                  <img {...responsiveImage(imageUrl)} alt={product.name} />
                   <div className="product-card-content">
                     <h3 className="product-name">{product.name}</h3>
                     <p className="product-description">{product.description}</p>

@@ -1,0 +1,353 @@
+{
+  "scope": "Batch 1 only; not deployed",
+  "date": "2026-12-05",
+  "methodology": {
+    "tool": "Lighthouse 12.8.2 / installed headless Chrome",
+    "build": "Vite production builds served locally, gzip enabled",
+    "api": "Identical read-only public catalog snapshots for both builds; fixed 1000 ms response delay per API request, anonymous session response 401. No production checkout, customer data, mutations or analytics events.",
+    "media": "Actual Cloudinary CDN images/videos and Google font requests; media bytes vary with observation duration and CDN cache. Browser cache reset for Lighthouse. A few short functional/visual browser checks overlapped parts of the homepage series; results are indicative, not an isolated hardware benchmark.",
+    "throttling": "Lighthouse default simulated mobile throttling (150 ms RTT, 1638.4 Kbps, 4x CPU); desktop preset.",
+    "limitations": "Local results exclude real Vercel/Railway/Atlas latency. Do not treat live-to-local differences as measured production improvement. Real-user INP unavailable. Product and registration comparisons are single runs."
+  },
+  "livePriorBaseline": {
+    "mobile": {
+      "score": 68,
+      "first-contentful-paint": 2468.383,
+      "largest-contentful-paint": 5605.012999999999,
+      "cumulative-layout-shift": 0.005534967844927493,
+      "total-blocking-time": 33,
+      "total-byte-weight": 5862803,
+      "speed-index": 8183.918071999648,
+      "requests": 36
+    },
+    "desktop": {
+      "score": 81,
+      "first-contentful-paint": 1265.5355000000002,
+      "largest-contentful-paint": 1713.0949999999998,
+      "cumulative-layout-shift": 0.003800998161281849,
+      "total-blocking-time": 0,
+      "total-byte-weight": 2584836,
+      "speed-index": 4125.948315583089,
+      "requests": 35
+    }
+  },
+  "rows": [
+    {
+      "page": "Home",
+      "device": "mobile",
+      "runsPerVersion": 3,
+      "before": {
+        "score": 83,
+        "first-contentful-paint": 1957.4084000000003,
+        "largest-contentful-paint": 3763.4647000000004,
+        "cumulative-layout-shift": 0,
+        "total-blocking-time": 46,
+        "total-byte-weight": 5062763,
+        "speed-index": 5547.883757998625,
+        "requests": 36
+      },
+      "beforeRuns": [
+        {
+          "score": 83,
+          "first-contentful-paint": 1856.9049,
+          "largest-contentful-paint": 3662.583575,
+          "cumulative-layout-shift": 0.005534967844927493,
+          "total-blocking-time": 43,
+          "total-byte-weight": 4623992,
+          "speed-index": 6059.860529999361,
+          "requests": 36
+        },
+        {
+          "score": 83,
+          "first-contentful-paint": 1958.4845,
+          "largest-contentful-paint": 3765.347875,
+          "cumulative-layout-shift": 0,
+          "total-blocking-time": 57,
+          "total-byte-weight": 7770174,
+          "speed-index": 5431.647745995859,
+          "requests": 36
+        },
+        {
+          "score": 83,
+          "first-contentful-paint": 1957.4084000000003,
+          "largest-contentful-paint": 3763.4647000000004,
+          "cumulative-layout-shift": 0,
+          "total-blocking-time": 46,
+          "total-byte-weight": 5062763,
+          "speed-index": 5547.883757998625,
+          "requests": 36
+        }
+      ],
+      "after": {
+        "score": 93,
+        "first-contentful-paint": 1957.5457,
+        "largest-contentful-paint": 2486.3185499999995,
+        "cumulative-layout-shift": 0,
+        "total-blocking-time": 0,
+        "total-byte-weight": 2955716,
+        "speed-index": 4491.344113999392,
+        "requests": 29
+      },
+      "afterRuns": [
+        {
+          "score": 93,
+          "first-contentful-paint": 1958.9161,
+          "largest-contentful-paint": 2488.3741499999996,
+          "cumulative-layout-shift": 0,
+          "total-blocking-time": 0,
+          "total-byte-weight": 2954724,
+          "speed-index": 4800.693246003137,
+          "requests": 29
+        },
+        {
+          "score": 93,
+          "first-contentful-paint": 1957.422,
+          "largest-contentful-paint": 2486.133,
+          "cumulative-layout-shift": 0,
+          "total-blocking-time": 0,
+          "total-byte-weight": 2956054,
+          "speed-index": 4491.344113999392,
+          "requests": 29
+        },
+        {
+          "score": 94,
+          "first-contentful-paint": 1957.5457,
+          "largest-contentful-paint": 2486.3185499999995,
+          "cumulative-layout-shift": 0,
+          "total-blocking-time": 0,
+          "total-byte-weight": 2955716,
+          "speed-index": 3773.132190000437,
+          "requests": 29
+        }
+      ],
+      "improvementPercent": {
+        "score": 12.048192771084338,
+        "first-contentful-paint": -0.0070143767646874775,
+        "largest-contentful-paint": 33.93538273389414,
+        "cumulative-layout-shift": null,
+        "total-blocking-time": 100,
+        "total-byte-weight": 41.618519373709574,
+        "speed-index": 19.04401191672363,
+        "requests": 19.444444444444443
+      }
+    },
+    {
+      "page": "Home",
+      "device": "desktop",
+      "runsPerVersion": 3,
+      "before": {
+        "score": 91,
+        "first-contentful-paint": 933.4635999999998,
+        "largest-contentful-paint": 967.5616,
+        "cumulative-layout-shift": 0,
+        "total-blocking-time": 0,
+        "total-byte-weight": 6299252,
+        "speed-index": 2734.8467286670334,
+        "requests": 37
+      },
+      "beforeRuns": [
+        {
+          "score": 91,
+          "first-contentful-paint": 933.4635999999998,
+          "largest-contentful-paint": 955.8371999999998,
+          "cumulative-layout-shift": 0,
+          "total-blocking-time": 0,
+          "total-byte-weight": 6348657,
+          "speed-index": 2734.8467286670334,
+          "requests": 37
+        },
+        {
+          "score": 91,
+          "first-contentful-paint": 947.5616,
+          "largest-contentful-paint": 967.5616,
+          "cumulative-layout-shift": 0,
+          "total-blocking-time": 0,
+          "total-byte-weight": 5135401,
+          "speed-index": 2775.585128833339,
+          "requests": 37
+        },
+        {
+          "score": 92,
+          "first-contentful-paint": 678.1098999999999,
+          "largest-contentful-paint": 978.2039,
+          "cumulative-layout-shift": 0.003800998161281849,
+          "total-blocking-time": 0,
+          "total-byte-weight": 6299252,
+          "speed-index": 2589.9867156662203,
+          "requests": 37
+        }
+      ],
+      "after": {
+        "score": 96,
+        "first-contentful-paint": 636.145,
+        "largest-contentful-paint": 636.145,
+        "cumulative-layout-shift": 0,
+        "total-blocking-time": 0,
+        "total-byte-weight": 5524807,
+        "speed-index": 1934.7299979172367,
+        "requests": 37
+      },
+      "afterRuns": [
+        {
+          "score": 95,
+          "first-contentful-paint": 654.8142,
+          "largest-contentful-paint": 654.8142000000001,
+          "cumulative-layout-shift": 0,
+          "total-blocking-time": 0,
+          "total-byte-weight": 5703117,
+          "speed-index": 2128.757680999233,
+          "requests": 37
+        },
+        {
+          "score": 97,
+          "first-contentful-paint": 600.1002000000001,
+          "largest-contentful-paint": 603.5598,
+          "cumulative-layout-shift": 0,
+          "total-blocking-time": 0,
+          "total-byte-weight": 5524807,
+          "speed-index": 1792.972128000884,
+          "requests": 37
+        },
+        {
+          "score": 96,
+          "first-contentful-paint": 636.145,
+          "largest-contentful-paint": 636.145,
+          "cumulative-layout-shift": 0,
+          "total-blocking-time": 0,
+          "total-byte-weight": 4310910,
+          "speed-index": 1934.7299979172367,
+          "requests": 37
+        }
+      ],
+      "improvementPercent": {
+        "score": 5.4945054945054945,
+        "first-contentful-paint": 31.85111877956461,
+        "largest-contentful-paint": 34.2527648885611,
+        "cumulative-layout-shift": null,
+        "total-blocking-time": null,
+        "total-byte-weight": 12.294237474544596,
+        "speed-index": 29.256364620469032,
+        "requests": 0
+      }
+    },
+    {
+      "page": "product",
+      "device": "mobile",
+      "runsPerVersion": 1,
+      "before": {
+        "score": 68,
+        "first-contentful-paint": 2210.9587500000002,
+        "largest-contentful-paint": 7060.73,
+        "cumulative-layout-shift": 0.01581361408927675,
+        "total-blocking-time": 0,
+        "total-byte-weight": 1838577,
+        "speed-index": 6790.576519998786,
+        "requests": 25
+      },
+      "after": {
+        "score": 87,
+        "first-contentful-paint": 2267.600125,
+        "largest-contentful-paint": 3530.7304999999997,
+        "cumulative-layout-shift": 0.01581361408927675,
+        "total-blocking-time": 0,
+        "total-byte-weight": 592853,
+        "speed-index": 3683.116174000633,
+        "requests": 31
+      },
+      "improvementPercent": {
+        "score": 27.941176470588236,
+        "first-contentful-paint": -2.5618467553951287,
+        "largest-contentful-paint": 49.99482348142473,
+        "cumulative-layout-shift": 0,
+        "total-blocking-time": null,
+        "total-byte-weight": 67.75479079744824,
+        "speed-index": 45.761362630204324,
+        "requests": -24
+      }
+    },
+    {
+      "page": "product",
+      "device": "desktop",
+      "runsPerVersion": 1,
+      "before": {
+        "score": 89,
+        "first-contentful-paint": 676.47355,
+        "largest-contentful-paint": 1599.0054000000002,
+        "cumulative-layout-shift": 0.02122862490149724,
+        "total-blocking-time": 0,
+        "total-byte-weight": 3035188,
+        "speed-index": 2185.405090417837,
+        "requests": 26
+      },
+      "after": {
+        "score": 97,
+        "first-contentful-paint": 720.4536,
+        "largest-contentful-paint": 1091.2788,
+        "cumulative-layout-shift": 0.02122862490149724,
+        "total-blocking-time": 0,
+        "total-byte-weight": 549482,
+        "speed-index": 1122.23325275215,
+        "requests": 32
+      },
+      "improvementPercent": {
+        "score": 8.98876404494382,
+        "first-contentful-paint": -6.501370230957294,
+        "largest-contentful-paint": 31.7526507415172,
+        "cumulative-layout-shift": 0,
+        "total-blocking-time": null,
+        "total-byte-weight": 81.89627792413518,
+        "speed-index": 48.648730723987406,
+        "requests": -23.076923076923077
+      }
+    },
+    {
+      "page": "register",
+      "device": "mobile",
+      "runsPerVersion": 1,
+      "before": {
+        "score": 93,
+        "first-contentful-paint": 1955.79185,
+        "largest-contentful-paint": 2858.6991,
+        "cumulative-layout-shift": 0.02113716603597452,
+        "total-blocking-time": 11,
+        "total-byte-weight": 174753,
+        "speed-index": 3004.3712179975123,
+        "requests": 11
+      },
+      "after": {
+        "score": 98,
+        "first-contentful-paint": 1952.6589,
+        "largest-contentful-paint": 2102.6589,
+        "cumulative-layout-shift": 0,
+        "total-blocking-time": 0,
+        "total-byte-weight": 175586,
+        "speed-index": 1952.6589,
+        "requests": 11
+      },
+      "improvementPercent": {
+        "score": 5.376344086021505,
+        "first-contentful-paint": 0.16018831451824306,
+        "largest-contentful-paint": 26.447001714870932,
+        "cumulative-layout-shift": 100,
+        "total-blocking-time": 100,
+        "total-byte-weight": -0.4766727895944562,
+        "speed-index": 35.00607087756968,
+        "requests": 0
+      }
+    }
+  ],
+  "validation": {
+    "build": "passed",
+    "browserTests": "11 passed, including existing auth/verification/invoice tests and new performance/session/media checks; strengthened anonymous checkout test separately rerun and passed",
+    "visual": "Mobile before/after homepage layout checked; hero video plays; registration and home have no horizontal overflow.",
+    "production": "No deploy, no settings/DNS changes, no customer/order/product writes. Backend unchanged."
+  },
+  "cloudinary": {
+    "plan": "Free",
+    "reportedLastUpdated": "2026-12-03",
+    "creditsUsed": 0.72,
+    "creditLimit": 25,
+    "usedPercent": 2.88,
+    "strategy": "Three reusable image widths (320/640/960), no crops/upscaling; auto format and good quality; two video-poster widths (480/960). Originals retained; no bulk eager transformations or paid service added."
+  }
+}

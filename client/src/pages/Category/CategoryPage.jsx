@@ -3,6 +3,7 @@ import React, { useEffect, useState, useRef } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import { FaSlidersH } from 'react-icons/fa';
 import './CategoryPage.css';
+import { responsiveImage } from '../../utils/responsiveImage';
 import Footer from '../../components/Footer/Footer';
 import { 
   getCategoryFromSlug, 
@@ -246,7 +247,7 @@ const CategoryPage = () => {
         <>
       <div className={`product-grid-container ${animationDirection}`}>
         <div className="product-grid">
-          {currentProducts.map(product => {
+          {currentProducts.map((product, index) => {
             const imageUrl = generateImageUrl(product);
             // Use discountPrice as main price if available, otherwise use regular price
             const fullPrice = product.discountPrice || product.price || 0;
@@ -257,7 +258,7 @@ const CategoryPage = () => {
                 
             return (
               <Link to={`/product/${product.slug || product._id}`} className="product-card" key={product._id}>
-                <img src={imageUrl} alt={product.name} onError={e => (e.target.src = '/logo192.png')} />
+                <img {...responsiveImage(imageUrl, { priority: index === 0 })} alt={product.name} />
                 <div className="product-card-content">
                   <h3 className="product-name">{product.name}</h3>
                   <p className="product-description">{product.description}</p>

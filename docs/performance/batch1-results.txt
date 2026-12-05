@@ -1,0 +1,85 @@
+EVOLEXX — Batch 1 frontend performance results
+Status: implemented locally; NOT deployed.
+
+tool: Lighthouse 12.8.2 / installed headless Chrome
+build: Vite production builds served locally, gzip enabled
+api: Identical read-only public catalog snapshots for both builds; fixed 1000 ms response delay per API request, anonymous session response 401. No production checkout, customer data, mutations or analytics events.
+media: Actual Cloudinary CDN images/videos and Google font requests; media bytes vary with observation duration and CDN cache. Browser cache reset for Lighthouse. A few short functional/visual browser checks overlapped parts of the homepage series; results are indicative, not an isolated hardware benchmark.
+throttling: Lighthouse default simulated mobile throttling (150 ms RTT, 1638.4 Kbps, 4x CPU); desktop preset.
+limitations: Local results exclude real Vercel/Railway/Atlas latency. Do not treat live-to-local differences as measured production improvement. Real-user INP unavailable. Product and registration comparisons are single runs.
+
+Measurements (milliseconds, bytes; CLS is unitless):
+
+Home / mobile — median of 3 runs per build
+score: 83.000 -> 93.000; improvement 12.0%
+first-contentful-paint: 1957.408 -> 1957.546; improvement -0.0%
+largest-contentful-paint: 3763.465 -> 2486.319; improvement 33.9%
+cumulative-layout-shift: 0.000 -> 0.000; improvement N/A (zero baseline)
+total-blocking-time: 46.000 -> 0.000; improvement 100.0%
+total-byte-weight: 5062763.000 -> 2955716.000; improvement 41.6%
+speed-index: 5547.884 -> 4491.344; improvement 19.0%
+requests: 36.000 -> 29.000; improvement 19.4%
+
+Home / desktop — median of 3 runs per build
+score: 91.000 -> 96.000; improvement 5.5%
+first-contentful-paint: 933.464 -> 636.145; improvement 31.9%
+largest-contentful-paint: 967.562 -> 636.145; improvement 34.3%
+cumulative-layout-shift: 0.000 -> 0.000; improvement N/A (zero baseline)
+total-blocking-time: 0.000 -> 0.000; improvement N/A (zero baseline)
+total-byte-weight: 6299252.000 -> 5524807.000; improvement 12.3%
+speed-index: 2734.847 -> 1934.730; improvement 29.3%
+requests: 37.000 -> 37.000; improvement 0.0%
+
+product / mobile — single run per build
+score: 68.000 -> 87.000; improvement 27.9%
+first-contentful-paint: 2210.959 -> 2267.600; improvement -2.6%
+largest-contentful-paint: 7060.730 -> 3530.730; improvement 50.0%
+cumulative-layout-shift: 0.016 -> 0.016; improvement 0.0%
+total-blocking-time: 0.000 -> 0.000; improvement N/A (zero baseline)
+total-byte-weight: 1838577.000 -> 592853.000; improvement 67.8%
+speed-index: 6790.577 -> 3683.116; improvement 45.8%
+requests: 25.000 -> 31.000; improvement -24.0%
+
+product / desktop — single run per build
+score: 89.000 -> 97.000; improvement 9.0%
+first-contentful-paint: 676.474 -> 720.454; improvement -6.5%
+largest-contentful-paint: 1599.005 -> 1091.279; improvement 31.8%
+cumulative-layout-shift: 0.021 -> 0.021; improvement 0.0%
+total-blocking-time: 0.000 -> 0.000; improvement N/A (zero baseline)
+total-byte-weight: 3035188.000 -> 549482.000; improvement 81.9%
+speed-index: 2185.405 -> 1122.233; improvement 48.6%
+requests: 26.000 -> 32.000; improvement -23.1%
+
+register / mobile — single run per build
+score: 93.000 -> 98.000; improvement 5.4%
+first-contentful-paint: 1955.792 -> 1952.659; improvement 0.2%
+largest-contentful-paint: 2858.699 -> 2102.659; improvement 26.4%
+cumulative-layout-shift: 0.021 -> 0.000; improvement 100.0%
+total-blocking-time: 11.000 -> 0.000; improvement 100.0%
+total-byte-weight: 174753.000 -> 175586.000; improvement -0.5%
+speed-index: 3004.371 -> 1952.659; improvement 35.0%
+requests: 11.000 -> 11.000; improvement 0.0%
+
+Changes and files:
+client/src/context/UserContext.jsx: public rendering during session lookup; ignore stale initialization after successful authentication.
+client/src/App.jsx: preserve session-readiness boundary for cart/checkout/payment/private order pages.
+client/src/components/Media/HeroVideo.jsx: one viewport-appropriate video, lightweight poster, brief foreground loading head start, pause offscreen.
+client/src/utils/responsiveImage.js: bounded public Cloudinary image transformations, responsive sources and original-image fallback; signed/pre-transformed URLs unchanged.
+client/src/pages/Home/Homepage.jsx: foreground independent of video-settings request, optimized local category/hero imagery, lazy below-fold images.
+client/src/pages/Category/CategoryPage.jsx: responsive image sources and priority for first product.
+client/src/pages/ProductDetails/ProductDetail.jsx: main product independent of recommendations, cancel stale requests, responsive gallery/thumbnail/related images; original lightbox preserved; cart/buy buttons wait for session.
+client/src/pages/Login/Register.css: stable title and label line boxes for font loading.
+client/public/optimized/: six WebP derivatives; all original JPEGs retained.
+client/tests/performance.spec.cjs: 8 targeted tests, supplementing 3 existing browser tests.
+
+Validation: {"build":"passed","browserTests":"11 passed, including existing auth/verification/invoice tests and new performance/session/media checks; strengthened anonymous checkout test separately rerun and passed","visual":"Mobile before/after homepage layout checked; hero video plays; registration and home have no horizontal overflow.","production":"No deploy, no settings/DNS changes, no customer/order/product writes. Backend unchanged."}
+
+Cloudinary usage check: {"plan":"Free","reportedLastUpdated":"2026-12-03","creditsUsed":0.72,"creditLimit":25,"usedPercent":2.88,"strategy":"Three reusable image widths (320/640/960), no crops/upscaling; auto format and good quality; two video-poster widths (480/960). Originals retained; no bulk eager transformations or paid service added."}
+
+Remaining limitations:
+- Mobile product page measured 87; homepage measured 93 mobile / 96 desktop locally. No production 90+ claim.
+- Desktop hero original video remains large; its design and source video have not been removed or transcoded.
+- Actual API latency/503 diagnosis is Batch 2 and remains untouched.
+- Fonts and CDN/media timing affect laboratory results; field data and production remeasurement require a separately approved deployment.
+- Backups and credential rotation remain deferred, unresolved.
+- No analytics implementation (Batches 3/4).
