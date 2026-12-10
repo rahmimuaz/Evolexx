@@ -1,0 +1,42 @@
+EVOLEXX Batch 1 — production deployment
+Deployed source: 7d869418
+https://evolexx-ekojvs806-rahmi-muazs-projects.vercel.app
+Status: Ready and aliased to www.evolexx.lk / evolexx.lk
+
+Storefront only. Backend, admin, DNS, credentials, plans and database business records unchanged. Direct Vercel deployment from a clean archive of the local commit; no git push or other project deployments.
+
+Original live baseline is one run per device; after is median of three live runs per device. Lighthouse 12.8.2, installed Chrome, original default simulated mobile and desktop presets. Browser cache reset. Lab data, not field INP. CDN/API/media timing varies. Short Google sign-in diagnostic checks overlapped part of the run series; not a fully isolated hardware benchmark.
+
+MOBILE
+score: 68.000 -> 94.000
+first-contentful-paint: 2468.383 -> 2012.904
+largest-contentful-paint: 5605.013 -> 2132.333
+cumulative-layout-shift: 0.006 -> 0.000
+total-blocking-time: 33.000 -> 8.500
+total-byte-weight: 5862803.000 -> 2885896.000
+requests: 36.000 -> 29.000
+mediaBytes: 4386525.000 -> 2333725.000
+
+DESKTOP
+score: 81.000 -> 94.000
+first-contentful-paint: 1265.536 -> 627.231
+largest-contentful-paint: 1713.095 -> 627.231
+cumulative-layout-shift: 0.004 -> 0.004
+total-blocking-time: 0.000 -> 0.000
+total-byte-weight: 2584836.000 -> 5396091.000
+requests: 35.000 -> 37.000
+mediaBytes: 0.000 -> 4789704.000
+
+Time metrics in milliseconds; data in bytes; CLS unitless.
+Smoke checks: homepage, product listing/detail, login/registration forms, logged-out checkout and private-orders gate on mobile and desktop. All rendered; no horizontal overflow; optimized product images loaded; one intended hero video played per viewport.
+No failed network requests in smoke capture. Expected /api/users/me 401 for logged-out visitors. Google sign-in issue below. No new JavaScript runtime exceptions.
+34 products; public product/price/stock/variation fingerprint identical before and after deployment.
+Live checks were anonymous/read-only; login/registration/order submission were not performed to avoid creating sessions/challenges/customer/orders. Existing 11 targeted local browser tests reused. Private-page waiting and logged-out access checked.
+
+Remaining issues:
+- Google sign-in returns HTTP 400 / origin not allowed. Reproduced with original frontend at the same www.evolexx.lk origin and unchanged CSP/Referrer-Policy headers; no OAuth configuration changes made.
+- Vercel build completed with Node type-declaration diagnostics for unchanged middleware; live signed API proxy works (200 catalog).
+- Desktop media transfer is larger than original recorded sample: the original desktop audit recorded zero media bytes. New desktop audits include the intended video; byte totals are therefore not evidence of a new duplicate-video problem. Only one appropriate video requested per device.
+
+Next recommendation: review Google sign-in origin/referrer-policy configuration as a separate targeted task; approve Batch 2 separately if backend/API latency investigation is wanted. No Batches 2–4 started.
+Git: source commit is local; remote main was not pushed, avoiding unrelated admin/backend auto-deployments.

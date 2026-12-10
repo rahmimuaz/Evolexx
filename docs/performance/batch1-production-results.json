@@ -1,0 +1,406 @@
+{
+  "date": "2026-12-05",
+  "status": "Deployed; no rollback required",
+  "sourceCommit": "7d869418",
+  "deployment": "https://evolexx-ekojvs806-rahmi-muazs-projects.vercel.app",
+  "deploymentId": "dpl_GGkiK7kEFi5fMz7U1rf39coTqD6q",
+  "production": "https://www.evolexx.lk",
+  "rollbackDeployment": "https://evolexx-kvpxg7nnb-rahmi-muazs-projects.vercel.app",
+  "scope": "Storefront only. Backend, admin, DNS, credentials, plans and database business records unchanged. Direct Vercel deployment from a clean archive of the local commit; no git push or other project deployments.",
+  "methodology": "Original live baseline is one run per device; after is median of three live runs per device. Lighthouse 12.8.2, installed Chrome, original default simulated mobile and desktop presets. Browser cache reset. Lab data, not field INP. CDN/API/media timing varies. Short Google sign-in diagnostic checks overlapped part of the run series; not a fully isolated hardware benchmark.",
+  "results": {
+    "mobile": {
+      "before": {
+        "score": 68,
+        "first-contentful-paint": 2468.383,
+        "largest-contentful-paint": 5605.012999999999,
+        "cumulative-layout-shift": 0.005534967844927493,
+        "total-blocking-time": 33,
+        "total-byte-weight": 5862803,
+        "requests": 36,
+        "mediaBytes": 4386525
+      },
+      "after": {
+        "score": 94,
+        "first-contentful-paint": 2012.904,
+        "largest-contentful-paint": 2132.333,
+        "cumulative-layout-shift": 0,
+        "total-blocking-time": 8.5,
+        "total-byte-weight": 2885896,
+        "requests": 29,
+        "mediaBytes": 2333725
+      },
+      "runs": [
+        {
+          "score": 94,
+          "first-contentful-paint": 2012.904,
+          "largest-contentful-paint": 2012.904,
+          "cumulative-layout-shift": 0,
+          "total-blocking-time": 18.5,
+          "total-byte-weight": 2885310,
+          "requests": 29,
+          "mediaBytes": 2333725
+        },
+        {
+          "score": 94,
+          "first-contentful-paint": 2029.958,
+          "largest-contentful-paint": 2179.958,
+          "cumulative-layout-shift": 0,
+          "total-blocking-time": 0,
+          "total-byte-weight": 2885896,
+          "requests": 29,
+          "mediaBytes": 2333716
+        },
+        {
+          "score": 94,
+          "first-contentful-paint": 1982.333,
+          "largest-contentful-paint": 2132.333,
+          "cumulative-layout-shift": 0,
+          "total-blocking-time": 8.5,
+          "total-byte-weight": 2885905,
+          "requests": 29,
+          "mediaBytes": 2333725
+        }
+      ]
+    },
+    "desktop": {
+      "before": {
+        "score": 81,
+        "first-contentful-paint": 1265.5355000000002,
+        "largest-contentful-paint": 1713.0949999999998,
+        "cumulative-layout-shift": 0.003800998161281849,
+        "total-blocking-time": 0,
+        "total-byte-weight": 2584836,
+        "requests": 35,
+        "mediaBytes": 0
+      },
+      "after": {
+        "score": 94,
+        "first-contentful-paint": 627.231,
+        "largest-contentful-paint": 627.231,
+        "cumulative-layout-shift": 0.003800998161281849,
+        "total-blocking-time": 0,
+        "total-byte-weight": 5396091,
+        "requests": 37,
+        "mediaBytes": 4789704
+      },
+      "runs": [
+        {
+          "score": 93,
+          "first-contentful-paint": 583.8700000000001,
+          "largest-contentful-paint": 583.8700000000001,
+          "cumulative-layout-shift": 0.003800998161281849,
+          "total-blocking-time": 0,
+          "total-byte-weight": 5634182,
+          "requests": 37,
+          "mediaBytes": 5027857
+        },
+        {
+          "score": 95,
+          "first-contentful-paint": 627.231,
+          "largest-contentful-paint": 627.231,
+          "cumulative-layout-shift": 0.003800998161281849,
+          "total-blocking-time": 0,
+          "total-byte-weight": 4129168,
+          "requests": 37,
+          "mediaBytes": 3522787
+        },
+        {
+          "score": 94,
+          "first-contentful-paint": 796.9359999999999,
+          "largest-contentful-paint": 796.9359999999999,
+          "cumulative-layout-shift": 0.003800998161281849,
+          "total-blocking-time": 0,
+          "total-byte-weight": 5396091,
+          "requests": 37,
+          "mediaBytes": 4789704
+        }
+      ]
+    }
+  },
+  "smoke": [
+    {
+      "name": "Home",
+      "mobile": true,
+      "hero": [
+        {
+          "src": "https://res.cloudinary.com/dgbismvde/video/upload/v1771778211/hero-videos/ir5yiowzz9rs8zcty1it.mp4",
+          "paused": false,
+          "currentTime": 0.0885,
+          "poster": "https://res.cloudinary.com/dgbismvde/video/upload/so_0,c_limit,w_480,q_auto:good,f_jpg/v1771778211/hero-videos/ir5yiowzz9rs8zcty1it.jpg"
+        }
+      ],
+      "media": [
+        "https://res.cloudinary.com/dgbismvde/video/upload/v1771778211/hero-videos/ir5yiowzz9rs8zcty1it.mp4"
+      ],
+      "optimizedHero": "/optimized/iPhone17ProMax.webp",
+      "pass": true,
+      "overflow": false,
+      "consoleErrors": [
+        "Failed to load resource: the server responded with a status of 401 ()"
+      ],
+      "failed": [],
+      "http": [
+        {
+          "path": "/api/users/me",
+          "status": 401
+        }
+      ]
+    },
+    {
+      "name": "Listing",
+      "mobile": true,
+      "image": {
+        "src": "https://res.cloudinary.com/dgbismvde/image/upload/c_limit,w_960,q_auto:good,f_auto/v1769323367/products/bya33brheys3jazo4lns.png",
+        "loaded": true
+      },
+      "pass": true,
+      "overflow": false,
+      "consoleErrors": [
+        "Failed to load resource: the server responded with a status of 401 ()"
+      ],
+      "failed": [],
+      "http": [
+        {
+          "path": "/api/users/me",
+          "status": 401
+        }
+      ]
+    },
+    {
+      "name": "Product",
+      "mobile": true,
+      "image": {
+        "src": "https://res.cloudinary.com/dgbismvde/image/upload/c_limit,w_960,q_auto:good,f_auto/v1769327203/products/o1x1ivxsmto8vw0dv5sd.png",
+        "loaded": true
+      },
+      "pass": true,
+      "overflow": false,
+      "consoleErrors": [
+        "Failed to load resource: the server responded with a status of 401 ()"
+      ],
+      "failed": [],
+      "http": [
+        {
+          "path": "/api/users/me",
+          "status": 401
+        }
+      ]
+    },
+    {
+      "name": "Login",
+      "mobile": true,
+      "pass": true,
+      "overflow": false,
+      "consoleErrors": [
+        "Failed to load resource: the server responded with a status of 401 ()",
+        "Failed to load resource: the server responded with a status of 400 ()",
+        "[GSI_LOGGER]: The given origin is not allowed for the given client ID."
+      ],
+      "failed": [],
+      "http": [
+        {
+          "path": "/api/users/me",
+          "status": 401
+        },
+        {
+          "path": "/gsi/button",
+          "status": 400
+        }
+      ]
+    },
+    {
+      "name": "Registration",
+      "mobile": true,
+      "pass": true,
+      "overflow": false,
+      "consoleErrors": [
+        "Failed to load resource: the server responded with a status of 401 ()"
+      ],
+      "failed": [],
+      "http": [
+        {
+          "path": "/api/users/me",
+          "status": 401
+        }
+      ]
+    },
+    {
+      "name": "Checkout",
+      "mobile": true,
+      "pass": true,
+      "overflow": false,
+      "consoleErrors": [
+        "Failed to load resource: the server responded with a status of 401 ()"
+      ],
+      "failed": [],
+      "http": [
+        {
+          "path": "/api/users/me",
+          "status": 401
+        }
+      ]
+    },
+    {
+      "name": "Private orders",
+      "mobile": true,
+      "pass": true,
+      "overflow": false,
+      "consoleErrors": [
+        "Failed to load resource: the server responded with a status of 401 ()"
+      ],
+      "failed": [],
+      "http": [
+        {
+          "path": "/api/users/me",
+          "status": 401
+        }
+      ]
+    },
+    {
+      "name": "Home",
+      "mobile": false,
+      "hero": [
+        {
+          "src": "https://res.cloudinary.com/dgbismvde/video/upload/v1768773331/hero-videos/w0okhxrqiuozwf5jchww.mov",
+          "paused": false,
+          "currentTime": 0.018143,
+          "poster": "https://res.cloudinary.com/dgbismvde/video/upload/so_0,c_limit,w_960,q_auto:good,f_jpg/v1768773331/hero-videos/w0okhxrqiuozwf5jchww.jpg"
+        }
+      ],
+      "media": [
+        "https://res.cloudinary.com/dgbismvde/video/upload/v1768773331/hero-videos/w0okhxrqiuozwf5jchww.mov"
+      ],
+      "optimizedHero": "/optimized/iPhone17ProMax.webp",
+      "pass": true,
+      "overflow": false,
+      "consoleErrors": [
+        "Failed to load resource: the server responded with a status of 401 ()"
+      ],
+      "failed": [],
+      "http": [
+        {
+          "path": "/api/users/me",
+          "status": 401
+        }
+      ]
+    },
+    {
+      "name": "Listing",
+      "mobile": false,
+      "image": {
+        "src": "https://res.cloudinary.com/dgbismvde/image/upload/c_limit,w_640,q_auto:good,f_auto/v1769323367/products/bya33brheys3jazo4lns.png",
+        "loaded": true
+      },
+      "pass": true,
+      "overflow": false,
+      "consoleErrors": [
+        "Failed to load resource: the server responded with a status of 401 ()"
+      ],
+      "failed": [],
+      "http": [
+        {
+          "path": "/api/users/me",
+          "status": 401
+        }
+      ]
+    },
+    {
+      "name": "Product",
+      "mobile": false,
+      "image": {
+        "src": "https://res.cloudinary.com/dgbismvde/image/upload/c_limit,w_960,q_auto:good,f_auto/v1769327203/products/o1x1ivxsmto8vw0dv5sd.png",
+        "loaded": true
+      },
+      "pass": true,
+      "overflow": false,
+      "consoleErrors": [
+        "Failed to load resource: the server responded with a status of 401 ()"
+      ],
+      "failed": [],
+      "http": [
+        {
+          "path": "/api/users/me",
+          "status": 401
+        }
+      ]
+    },
+    {
+      "name": "Login",
+      "mobile": false,
+      "pass": true,
+      "overflow": false,
+      "consoleErrors": [
+        "Failed to load resource: the server responded with a status of 401 ()",
+        "Failed to load resource: the server responded with a status of 400 ()"
+      ],
+      "failed": [],
+      "http": [
+        {
+          "path": "/api/users/me",
+          "status": 401
+        },
+        {
+          "path": "/gsi/button",
+          "status": 400
+        }
+      ]
+    },
+    {
+      "name": "Registration",
+      "mobile": false,
+      "pass": true,
+      "overflow": false,
+      "consoleErrors": [
+        "Failed to load resource: the server responded with a status of 401 ()"
+      ],
+      "failed": [],
+      "http": [
+        {
+          "path": "/api/users/me",
+          "status": 401
+        }
+      ]
+    },
+    {
+      "name": "Checkout",
+      "mobile": false,
+      "pass": true,
+      "overflow": false,
+      "consoleErrors": [
+        "Failed to load resource: the server responded with a status of 401 ()"
+      ],
+      "failed": [],
+      "http": [
+        {
+          "path": "/api/users/me",
+          "status": 401
+        }
+      ]
+    },
+    {
+      "name": "Private orders",
+      "mobile": false,
+      "pass": true,
+      "overflow": false,
+      "consoleErrors": [
+        "Failed to load resource: the server responded with a status of 401 ()"
+      ],
+      "failed": [],
+      "http": [
+        {
+          "path": "/api/users/me",
+          "status": 401
+        }
+      ]
+    }
+  ],
+  "catalog": "34 products; public product/price/stock/variation fingerprint identical before and after deployment.",
+  "auth": "Live checks were anonymous/read-only; login/registration/order submission were not performed to avoid creating sessions/challenges/customer/orders. Existing 11 targeted local browser tests reused. Private-page waiting and logged-out access checked.",
+  "knownIssues": [
+    "Google sign-in returns HTTP 400 / origin not allowed. Reproduced with original frontend at the same www.evolexx.lk origin and unchanged CSP/Referrer-Policy headers; no OAuth configuration changes made.",
+    "Vercel build completed with Node type-declaration diagnostics for unchanged middleware; live signed API proxy works (200 catalog).",
+    "Desktop media transfer is larger than original recorded sample: the original desktop audit recorded zero media bytes. New desktop audits include the intended video; byte totals are therefore not evidence of a new duplicate-video problem. Only one appropriate video requested per device."
+  ],
+  "rollback": "No new critical regression identified. Old deployment retained for rollback."
+}
