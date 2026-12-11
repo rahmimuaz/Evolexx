@@ -1,0 +1,103 @@
+{
+  "status": "Local only; not pushed or deployed",
+  "baselineCommit": "b4ef76b49948b28af58946ffea51df17371f9edd",
+  "method": "Three measured runs per variant after warm-up; 34 isolated local fixture products; identical JSON; old HEAD controller versus current controller plus diagnostics. Injected latency is simulation, not a production measurement.",
+  "runs": [
+    {
+      "label": "before",
+      "injectedQueryLatencyMs": 0,
+      "run": 1,
+      "totalMs": 3.6,
+      "queries": 2,
+      "bytes": 10096
+    },
+    {
+      "label": "after",
+      "injectedQueryLatencyMs": 0,
+      "run": 1,
+      "totalMs": 3.32,
+      "queries": 1,
+      "bytes": 10096
+    },
+    {
+      "label": "before",
+      "injectedQueryLatencyMs": 0,
+      "run": 2,
+      "totalMs": 3.41,
+      "queries": 2,
+      "bytes": 10096
+    },
+    {
+      "label": "after",
+      "injectedQueryLatencyMs": 0,
+      "run": 2,
+      "totalMs": 4.04,
+      "queries": 1,
+      "bytes": 10096
+    },
+    {
+      "label": "before",
+      "injectedQueryLatencyMs": 0,
+      "run": 3,
+      "totalMs": 2.69,
+      "queries": 2,
+      "bytes": 10096
+    },
+    {
+      "label": "after",
+      "injectedQueryLatencyMs": 0,
+      "run": 3,
+      "totalMs": 2.19,
+      "queries": 1,
+      "bytes": 10096
+    },
+    {
+      "label": "before",
+      "injectedQueryLatencyMs": 150,
+      "run": 1,
+      "totalMs": 304.99,
+      "queries": 2,
+      "bytes": 10096
+    },
+    {
+      "label": "after",
+      "injectedQueryLatencyMs": 150,
+      "run": 1,
+      "totalMs": 160.28,
+      "queries": 1,
+      "bytes": 10096
+    },
+    {
+      "label": "before",
+      "injectedQueryLatencyMs": 150,
+      "run": 2,
+      "totalMs": 316.88,
+      "queries": 2,
+      "bytes": 10096
+    },
+    {
+      "label": "after",
+      "injectedQueryLatencyMs": 150,
+      "run": 2,
+      "totalMs": 159.9,
+      "queries": 1,
+      "bytes": 10096
+    },
+    {
+      "label": "before",
+      "injectedQueryLatencyMs": 150,
+      "run": 3,
+      "totalMs": 309.86,
+      "queries": 2,
+      "bytes": 10096
+    },
+    {
+      "label": "after",
+      "injectedQueryLatencyMs": 150,
+      "run": 3,
+      "totalMs": 158.76,
+      "queries": 1,
+      "bytes": 10096
+    }
+  ]
+}

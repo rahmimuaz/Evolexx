@@ -1,0 +1,18 @@
+Batch 2 implementation — local only, awaiting deployment approval
+
+Scope: five source files plus two focused test files. Category lookup now performs one find instead of two, keeping exact matches first, legacy detector behavior and exact/legacy JSON shapes. No indexes, caching, paid services or infrastructure changes.
+
+Diagnostics: public GET catalog, category and search routes only. Server-Timing backend measures elapsed middleware-to-header time; mongo measures awaited query time including driver/pool/network/server work; processing is backend minus mongo, not CPU time. proxy_sign measures local Vercel middleware work, not total proxy latency. proxy_hop uses a validated signed timestamp through backend receipt and is an estimate subject to host clock skew; negative or >60-second values are omitted. Runtime region is exposed only as an allowlisted Vercel region code. No request URLs, search terms, category names, IPs, cookies, tokens, identifiers or raw errors are logged. Slow/error logs are capped at one per minute per process; cold starts/replicas have independent caps. No successful-request logs. Existing unrelated logging unchanged.
+
+Verification: 10 targeted tests passed across backend catalog/diagnostics, existing signed-proxy/rate-limit coverage and Vercel middleware tests. Tampered signatures remain 403; gateway configuration failure remains 503/no-store; unverified timestamps cannot create proxy-hop timing; private/mutation routes have no new diagnostics. Error strings and request details are excluded. git diff --check passed.
+
+Local HTTP benchmark: three runs each after warm-up, 34 fixtures, response JSON byte-identical (10,096 bytes).
+No simulated latency: median 3.41 ms before -> 3.32 ms after; difference too small to infer practical speedup.
+150 ms injected per-query delay: median 309.86 ms -> 159.90 ms (48.4% reduction); simulated network latency, not production performance.
+Database queries: 2 -> 1. No production benchmark of unpublished code is claimed.
+
+Region findings: production deployment regions field says iad1, but middleware lambda metadata explicitly lists bom1, fra1, gru1, iad1, lhr1, sfo1, sin1 and syd1. Therefore iad1 alone does not establish actual middleware invocation location. Available runtime logs omit execution region. Public response showed Vercel sin1 ingress and Railway cdg1 edge; these are not proof of compute location. Railway deployment is in Singapore. New runtime-region header will resolve middleware location after approval; do not change deployment region based on incomplete evidence.
+
+Remaining limitations: Server-Timing merge behavior through the deployed Vercel rewrite and actual runtime region need a small post-deployment check. Timing cannot independently isolate database server execution, pool waiting and network transit. The historical 503 remains unproven; future bounded diagnostics identify local gateway configuration/IP failures versus backend failures. No change to sleeping settings.
+
+Production remains unchanged by this batch: no push, deployment, DNS, credentials, hosting region or business-record writes. HEAD and origin/main remain b4ef76b4; modifications are uncommitted. Any production rollout requires explicit approval and deployment-trigger review.

@@ -1,4 +1,5 @@
 import { escapeRegex } from '../utils/validation.js';
+import { timeMongo, recordCatalogError } from '../middleware/apiDiagnostics.js';
 // backend/controllers/productController.js
 
 import Product from '../models/Product.js';
@@ -91,7 +92,7 @@ const serializeProduct = (product) => {
 export const getProducts = async (req, res) => {
   try {
     // Use lean() to get plain JavaScript objects
-    const products = await Product.find({}).sort({ displayOrder: 1, createdAt: -1 }).lean();
+    const products = await timeMongo(req, Product.find({}).sort({ displayOrder: 1, createdAt: -1 }).lean());
     
     // Convert variations Map to plain objects for all products
     const serializedProducts = products.map(product => {
@@ -120,7 +121,7 @@ export const getProducts = async (req, res) => {
     
     res.status(200).json(serializedProducts);
   } catch (error) {
-    console.error('Error fetching products:', error);
+    recordCatalogError(req, error);
     res.status(500).json({ message: 'Request could not be completed.' });
   }
 };
@@ -708,12 +709,14 @@ export const getProductsByCategory = async (req, res) => {
       }
     }
 
-    // Query for exact category match
-    let products = await Product.find({ category: requestedCategory });
+    // One round trip; preserve exact matches first and legacy lean serialization.
+    const matches = await timeMongo(req, Product.find({ category: parentCategory
+      ? { $in: [requestedCategory, parentCategory] } : requestedCategory }).lean());
+    let products = matches.filter(p => p.category === requestedCategory).map(p => Product.hydrate(p));
 
     // Also check parent category for legacy products saved with the parent instead of subcategory
     if (parentCategory) {
-      const parentProducts = await Product.find({ category: parentCategory }).lean();
+      const parentProducts = matches.filter(p => p.category === parentCategory);
       const detector = subcategoryDetectors[requestedCategory];
 
       if (detector && parentProducts.length > 0) {
@@ -728,7 +731,7 @@ export const getProductsByCategory = async (req, res) => {
     const serializedProducts = products.map(product => serializeProduct(product));
     res.status(200).json(serializedProducts);
   } catch (error) {
-    console.error('Error fetching products by category:', error);
+    recordCatalogError(req, error);
     res.status(500).json({ message: 'Request could not be completed.' });
   }
 };
@@ -883,12 +886,12 @@ export const searchProducts = async (req, res) => {
       return res.status(200).json([]); // Return empty array if query is empty
     }
     // Use regex for case-insensitive partial matching
-    const products = await Product.find({
+    const products = await timeMongo(req, Product.find({
       name: { $regex: escapeRegex(query.trim()), $options: 'i' }
-    }).limit(50).maxTimeMS(2000);
+    }).limit(50).maxTimeMS(2000));
     res.status(200).json(products);
   } catch (error) {
-    console.error('Search error:', error);
+    recordCatalogError(req, error);
     res.status(500).json({ message: 'Request could not be completed.' });
   }
 };

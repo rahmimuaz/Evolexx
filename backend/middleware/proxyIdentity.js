@@ -20,6 +20,7 @@ export const verifiedProxyIp = (req, secret, now = Date.now()) => {
 export const proxyIdentity = (req, res, next) => {
   const secret = process.env.EDGE_PROXY_SECRET;
   const ip = verifiedProxyIp(req, secret);
+  if (ip) req.verifiedProxyTime = Number(req.headers['x-evolexx-proxy-time']);
   if (process.env.REQUIRE_SIGNED_PROXY === 'true' && !ip) {
     return res.status(403).set('Cache-Control', 'no-store').json({ message: 'Use the storefront or admin website to access this API.' });
   }
