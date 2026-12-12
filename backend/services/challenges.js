@@ -16,7 +16,7 @@ export const sendChallenge = async (actor, kind) => {
 };
 export const verifyChallenge = async (id, code, actor, kind) => {
   if (typeof id !== 'string' || !/^[a-f0-9]{24}$/i.test(id) || typeof code !== 'string' || !/^\d{6}$/.test(code)) throw badRequest('Invalid verification code.');
-  const challenge = await AuthChallenge.findOneAndUpdate({ _id: id, actor, kind, expiresAt: { $gt: new Date() }, attempts: { $lt: 5 } }, { $inc: { attempts: 1 } }, { new: true });
+  const challenge = await AuthChallenge.findOneAndUpdate({ _id: id, actor, kind, expiresAt: { $gt: new Date() }, attempts: { $lt: 5 } }, { $inc: { attempts: 1 } }, { returnDocument: 'after' });
   if (!challenge || !timingSafeEqual(Buffer.from(challenge.codeHash), Buffer.from(tokenHash(`${id}:${code}`)))) throw badRequest('Invalid or expired verification code.');
   const consumed = await AuthChallenge.deleteOne({ _id: id });
   if (!consumed.deletedCount) throw badRequest('Verification code already used.');

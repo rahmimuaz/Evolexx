@@ -22,7 +22,7 @@ export const createReturnRequest = asyncHandler(async (req, res) => {
   try {
     await session.withTransaction(async () => {
       // A write on the parent serializes simultaneous refund claims.
-      const order = await Model.findOneAndUpdate({ _id: orderType === 'Order' ? orderId : toBeShippedId, user: req.user._id, status: 'delivered' }, { $inc: { securityRevision: 1 } }, { new: true, session }).populate('orderItems.product');
+      const order = await Model.findOneAndUpdate({ _id: orderType === 'Order' ? orderId : toBeShippedId, user: req.user._id, status: 'delivered' }, { $inc: { securityRevision: 1 } }, { returnDocument: 'after', session }).populate('orderItems.product');
       if (!order) throw badRequest('Delivered order not found.');
       const previous = await ReturnRequest.find({ ...reference, status: { $in: ['pending', 'approved', 'received', 'refunded'] } }).session(session);
       const returnItems = validateReturnItems(order.orderItems, items, previous);

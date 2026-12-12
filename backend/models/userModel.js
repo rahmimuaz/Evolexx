@@ -59,9 +59,9 @@ const userSchema = mongoose.Schema(
 );
 
 // Hash password before saving
-userSchema.pre('save', async function (next) {
+userSchema.pre('save', async function () {
   if (!this.isModified('password')) {
-    return next();
+    return;
   }
   if (this.password.length < 12 || Buffer.byteLength(this.password) > 72) throw new Error('Password must be 12–72 bytes.');
   const salt = await bcrypt.genSalt(12);

@@ -606,7 +606,7 @@ export const updateProduct = async (req, res) => {
     const updatedProduct = await Product.findByIdAndUpdate(
       req.params.id,
       updateData,
-      { new: true, runValidators: true } // Return the updated document and run schema validators
+      { returnDocument: 'after', runValidators: true } // Return the updated document and run schema validators
     );
 
     if (!updatedProduct) {

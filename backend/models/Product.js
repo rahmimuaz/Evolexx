@@ -195,7 +195,7 @@ const productSchema = new mongoose.Schema({
 });
 
 // Pre-save hook to generate slug from product name
-productSchema.pre('save', async function(next) {
+productSchema.pre('save', async function () {
   // Only generate slug if name is modified or slug doesn't exist
   if (this.isModified('name') || !this.slug) {
     let baseSlug = generateSlug(this.name);
@@ -220,7 +220,6 @@ productSchema.pre('save', async function(next) {
     
     this.slug = slug;
   }
-  next();
 });
 
 const Product = mongoose.model('Product', productSchema);

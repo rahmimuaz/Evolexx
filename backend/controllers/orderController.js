@@ -390,7 +390,7 @@ export const updatePaymentStatus = asyncHandler(async (req, res) => {
   const order = await Order.findByIdAndUpdate(
     req.params.id,
     { paymentStatus },
-    { new: true }
+    { returnDocument: 'after' }
   )
     .populate('orderItems.product')
     .lean(); // Use lean() to get plain objects

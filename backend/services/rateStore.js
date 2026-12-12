@@ -11,10 +11,10 @@ export class MongoRateStore {
   async increment(key) {
     const { id, resetTime } = this.bucket(key);
     let row;
-    try { row = await RateBucket.findOneAndUpdate({ _id: id }, { $inc: { totalHits: 1 }, $setOnInsert: { resetTime } }, { upsert: true, new: true, setDefaultsOnInsert: false }); }
+    try { row = await RateBucket.findOneAndUpdate({ _id: id }, { $inc: { totalHits: 1 }, $setOnInsert: { resetTime } }, { upsert: true, returnDocument: 'after', setDefaultsOnInsert: false }); }
     catch (error) {
       if (error.code !== 11000) throw error;
-      row = await RateBucket.findOneAndUpdate({ _id: id }, { $inc: { totalHits: 1 } }, { new: true });
+      row = await RateBucket.findOneAndUpdate({ _id: id }, { $inc: { totalHits: 1 } }, { returnDocument: 'after' });
     }
     return { totalHits: row.totalHits, resetTime: row.resetTime };
   }

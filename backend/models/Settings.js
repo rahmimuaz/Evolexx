@@ -23,9 +23,8 @@ const settingsSchema = new mongoose.Schema({
 
 
 // Pre-save hook to update updatedAt
-settingsSchema.pre('save', function(next) {
+settingsSchema.pre('save', function () {
   this.updatedAt = new Date();
-  next();
 });
 
 const Settings = mongoose.model('Settings', settingsSchema);
