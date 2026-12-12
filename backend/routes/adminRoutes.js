@@ -1,7 +1,7 @@
 // routes/adminRoutes.js
 import { logout } from '../services/sessions.js';
 import express from 'express';
-import { loginAdmin, registerAdmin, verifyToken } from '../controllers/adminController.js';
+import { loginAdmin, registerAdmin, verifyToken, getAdminAnalytics } from '../controllers/adminController.js';
 import { getAllUsers, deleteUser } from '../controllers/userController.js';
 import { adminProtect, ownerOnly } from '../middleware/authMiddleware.js';
 
@@ -28,6 +28,13 @@ router.post('/register', adminProtect, ownerOnly, registerAdmin);
  * @access Private
  */
 router.get('/verify-token', adminProtect, verifyToken);
+
+/**
+ * @route GET /api/admin/analytics
+ * @desc Get store operations and GA4 analytics overview (admin only)
+ * @access Private
+ */
+router.get('/analytics', adminProtect, getAdminAnalytics);
 
 /**
  * @route GET /api/admin/users

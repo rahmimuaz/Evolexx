@@ -1,6 +1,7 @@
 // controllers/adminController.js
 import { issueSession } from '../services/sessions.js';
 import { sendChallenge, verifyChallenge } from '../services/challenges.js';
+import { getAdminAnalyticsOverview } from '../services/adminAnalytics.js';
 import { email as validateEmail, password as validatePassword, text, loginPassword } from '../utils/validation.js';
 import Admin from '../models/Admin.js';
 
@@ -156,5 +157,16 @@ export const verifyToken = async (req, res) => {
   } catch (error) {
     console.error('Error verifying token:', error);
     res.status(500).json({ message: 'Server error during token verification.' });
+  }
+};
+
+export const getAdminAnalytics = async (req, res) => {
+  try {
+    const data = await getAdminAnalyticsOverview(req.query.range || '30d');
+    res.status(200).json(data);
+  } catch (error) {
+    res.status(error.statusCode || 500).json({
+      message: error.statusCode ? error.message : 'Unable to load analytics overview.',
+    });
   }
 };

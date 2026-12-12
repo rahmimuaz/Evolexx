@@ -1,0 +1,417 @@
+import { JWT } from 'google-auth-library';
+import Order from '../models/Order.js';
+import ToBeShipped from '../models/ToBeShipped.js';
+import LocalSale from '../models/LocalSale.js';
+import ReturnRequest from '../models/ReturnRequest.js';
+import Product from '../models/Product.js';
+import User from '../models/userModel.js';
+
+const TIMEZONE = 'Asia/Colombo';
+const GA4_SCOPE = 'https://www.googleapis.com/auth/analytics.readonly';
+const GA4_CACHE_TTL_MS = 5 * 60 * 1000;
+const RANGE_DAYS = { '7d': 7, '30d': 30, '90d': 90, all: null };
+const CANCELLED_STATUSES = new Set(['declined', 'denied', 'cancelled']);
+const ga4Cache = new Map();
+
+export const colomboDayKey = (value) => {
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) return null;
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: TIMEZONE,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(date);
+};
+
+export const parseRange = (raw = '30d') => {
+  const range = String(raw || '30d').toLowerCase();
+  if (!Object.hasOwn(RANGE_DAYS, range)) {
+    throw Object.assign(new Error('Invalid analytics range. Use 7d, 30d, 90d, or all.'), { statusCode: 400 });
+  }
+  const days = RANGE_DAYS[range];
+  if (!days) return { range, days: null, since: null };
+  const todayColombo = colomboDayKey(new Date());
+  // Asia/Colombo is fixed UTC+05:30 with no DST.
+  const todayStart = new Date(`${todayColombo}T00:00:00+05:30`);
+  const since = new Date(todayStart.getTime() - (days - 1) * 86400000);
+  return { range, days, since };
+};
+
+const roundMoney = (value) => Math.round((Number(value) || 0) * 100) / 100;
+
+export const deduplicateOnlineOrders = (orders = [], shipments = []) => {
+  const byNumber = new Map();
+  for (const order of orders) {
+    if (!order?.orderNumber) continue;
+    byNumber.set(order.orderNumber, {
+      orderNumber: order.orderNumber,
+      status: order.status || 'pending',
+      paymentMethod: order.paymentMethod || 'other',
+      paymentStatus: order.paymentStatus || 'pending',
+      isPaid: Boolean(order.isPaid || order.paymentStatus === 'completed'),
+      isDelivered: Boolean(order.isDelivered || order.status === 'delivered'),
+      totalPrice: Number(order.totalPrice) || 0,
+      orderItems: order.orderItems || [],
+      createdAt: order.createdAt,
+    });
+  }
+  for (const shipment of shipments) {
+    if (!shipment?.orderNumber) continue;
+    const prev = byNumber.get(shipment.orderNumber);
+    byNumber.set(shipment.orderNumber, {
+      orderNumber: shipment.orderNumber,
+      status: shipment.status || prev?.status || 'accepted',
+      paymentMethod: shipment.paymentMethod || prev?.paymentMethod || 'other',
+      paymentStatus: shipment.paymentStatus || prev?.paymentStatus || 'pending',
+      isPaid: Boolean(prev?.isPaid || shipment.paymentStatus === 'completed'),
+      isDelivered: Boolean(prev?.isDelivered || shipment.status === 'delivered'),
+      totalPrice: Number(shipment.totalPrice ?? prev?.totalPrice) || 0,
+      orderItems: (shipment.orderItems?.length ? shipment.orderItems : prev?.orderItems) || [],
+      createdAt: prev?.createdAt || shipment.createdAt,
+    });
+  }
+  return Array.from(byNumber.values());
+};
+
+const addProductSale = (map, item, fallbackName = 'Product') => {
+  const productId = String(item?.product?._id || item?.product || '');
+  if (!productId) return;
+  const qty = Number(item.quantity) || 0;
+  const lineTotal = item.totalPrice !== undefined
+    ? Number(item.totalPrice) || 0
+    : (Number(item.price) || 0) * qty;
+  const existing = map.get(productId) || {
+    productId,
+    name: item?.product?.name || item?.name || item?.productName || fallbackName,
+    units: 0,
+    revenue: 0,
+  };
+  existing.units += qty;
+  existing.revenue = roundMoney(existing.revenue + lineTotal);
+  map.set(productId, existing);
+};
+
+export async function getStoreAnalytics(rangeInput = '30d') {
+  const { range, days, since } = parseRange(rangeInput);
+  const createdFilter = since ? { createdAt: { $gte: since } } : {};
+  const saleFilter = since ? { $or: [{ saleDate: { $gte: since } }, { saleDate: { $exists: false }, createdAt: { $gte: since } }] } : {};
+
+  const [orders, shipments, localSales, returns, products, totalUsers] = await Promise.all([
+    Order.find(createdFilter)
+      .select('orderNumber status paymentMethod paymentStatus isPaid isDelivered totalPrice orderItems createdAt')
+      .populate('orderItems.product', 'name')
+      .lean(),
+    ToBeShipped.find(createdFilter)
+      .select('orderNumber status paymentMethod paymentStatus totalPrice orderItems createdAt')
+      .populate('orderItems.product', 'name')
+      .lean(),
+    LocalSale.find(saleFilter)
+      .select('paymentMethod totalAmount items saleDate createdAt')
+      .lean(),
+    ReturnRequest.find(createdFilter)
+      .select('status totalRefundAmount')
+      .lean(),
+    Product.find().select('stock').lean(),
+    User.countDocuments(),
+  ]);
+
+  const uniqueOrders = deduplicateOnlineOrders(orders, shipments);
+  const byStatus = { pending: 0, accepted: 0, shipped: 0, delivered: 0, declined: 0 };
+  const onlineByMethod = {};
+  const dailyMap = new Map();
+  const topProductMap = new Map();
+
+  if (days) {
+    const startDay = new Date(since.getTime());
+    for (let i = 0; i < days; i++) {
+      const key = colomboDayKey(new Date(startDay.getTime() + i * 86400000));
+      dailyMap.set(key, { date: key, onlineOrders: 0, onlineRevenue: 0, localSales: 0, localRevenue: 0 });
+    }
+  }
+  const ensureDay = (dateKey) => {
+    if (!dateKey) return null;
+    if (!dailyMap.has(dateKey)) {
+      dailyMap.set(dateKey, { date: dateKey, onlineOrders: 0, onlineRevenue: 0, localSales: 0, localRevenue: 0 });
+    }
+    return dailyMap.get(dateKey);
+  };
+
+  let placedRevenue = 0;
+  let paidRevenue = 0;
+  let deliveredRevenue = 0;
+
+  for (const order of uniqueOrders) {
+    const status = CANCELLED_STATUSES.has(order.status) ? 'declined' : (byStatus[order.status] !== undefined ? order.status : 'accepted');
+    byStatus[status] += 1;
+
+    const method = order.paymentMethod || 'other';
+    onlineByMethod[method] = onlineByMethod[method] || { count: 0, revenue: 0 };
+    onlineByMethod[method].count += 1;
+
+    if (!CANCELLED_STATUSES.has(order.status)) {
+      placedRevenue += order.totalPrice;
+      onlineByMethod[method].revenue = roundMoney(onlineByMethod[method].revenue + order.totalPrice);
+      if (order.isPaid) paidRevenue += order.totalPrice;
+      if (order.isDelivered) deliveredRevenue += order.totalPrice;
+
+      const day = ensureDay(colomboDayKey(order.createdAt));
+      if (day) {
+        day.onlineOrders += 1;
+        day.onlineRevenue = roundMoney(day.onlineRevenue + order.totalPrice);
+      }
+      for (const item of order.orderItems) addProductSale(topProductMap, item);
+    }
+  }
+
+  let localRevenue = 0;
+  const localByMethod = {};
+  for (const sale of localSales) {
+    const amount = Number(sale.totalAmount) || 0;
+    localRevenue += amount;
+    const method = sale.paymentMethod || 'cash';
+    localByMethod[method] = localByMethod[method] || { count: 0, revenue: 0 };
+    localByMethod[method].count += 1;
+    localByMethod[method].revenue = roundMoney(localByMethod[method].revenue + amount);
+
+    const day = ensureDay(colomboDayKey(sale.saleDate || sale.createdAt));
+    if (day) {
+      day.localSales += 1;
+      day.localRevenue = roundMoney(day.localRevenue + amount);
+    }
+    for (const item of sale.items || []) addProductSale(topProductMap, item, item.productName);
+  }
+
+  let pendingReturns = 0;
+  let refundedCount = 0;
+  let refundedAmount = 0;
+  for (const ret of returns) {
+    if (ret.status === 'pending') pendingReturns += 1;
+    if (ret.status === 'refunded') {
+      refundedCount += 1;
+      refundedAmount += Number(ret.totalRefundAmount) || 0;
+    }
+  }
+
+  let lowStockProducts = 0;
+  let outOfStockProducts = 0;
+  for (const product of products) {
+    const stock = Number(product.stock) || 0;
+    if (stock === 0) outOfStockProducts += 1;
+    else if (stock < 5) lowStockProducts += 1;
+  }
+
+  const dailySeries = Array.from(dailyMap.values()).sort((a, b) => a.date.localeCompare(b.date));
+  const topProducts = Array.from(topProductMap.values())
+    .sort((a, b) => b.revenue - a.revenue || b.units - a.units)
+    .slice(0, 8);
+
+  return {
+    range,
+    timezone: TIMEZONE,
+    summary: {
+      totalProducts: products.length,
+      lowStockProducts,
+      outOfStockProducts,
+      totalUsers,
+      onlineOrders: uniqueOrders.length,
+      localSales: localSales.length,
+      placedRevenue: roundMoney(placedRevenue),
+      paidRevenue: roundMoney(paidRevenue),
+      deliveredRevenue: roundMoney(deliveredRevenue),
+      localRevenue: roundMoney(localRevenue),
+      refundedAmount: roundMoney(refundedAmount),
+      grossRevenue: roundMoney(placedRevenue + localRevenue),
+      netCollectedRevenue: roundMoney(paidRevenue + localRevenue - refundedAmount),
+    },
+    onlineOrders: {
+      total: uniqueOrders.length,
+      byStatus,
+      byPaymentMethod: onlineByMethod,
+    },
+    localSales: {
+      total: localSales.length,
+      revenue: roundMoney(localRevenue),
+      byPaymentMethod: localByMethod,
+    },
+    returns: {
+      total: returns.length,
+      pending: pendingReturns,
+      refundedCount,
+      refundedAmount: roundMoney(refundedAmount),
+    },
+    dailySeries,
+    topProducts,
+  };
+}
+
+function readGa4Credentials() {
+  const propertyId = String(process.env.GA4_PROPERTY_ID || '493465239').trim();
+  if (!/^\d+$/.test(propertyId)) return null;
+
+  if (process.env.GA4_SERVICE_ACCOUNT_JSON) {
+    try {
+      const parsed = JSON.parse(process.env.GA4_SERVICE_ACCOUNT_JSON);
+      if (parsed?.client_email && parsed?.private_key) {
+        return { propertyId, clientEmail: parsed.client_email, privateKey: parsed.private_key };
+      }
+    } catch {
+      return { propertyId, invalidConfig: true };
+    }
+  }
+  if (process.env.GA4_CLIENT_EMAIL && process.env.GA4_PRIVATE_KEY) {
+    return {
+      propertyId,
+      clientEmail: process.env.GA4_CLIENT_EMAIL.trim(),
+      privateKey: process.env.GA4_PRIVATE_KEY.replace(/\\n/g, '\n'),
+    };
+  }
+  return { propertyId, unconfigured: true };
+}
+
+export async function getGa4Analytics(rangeInput = '30d', deps = {}) {
+  const { range, days } = parseRange(rangeInput);
+  const creds = deps.credentials || readGa4Credentials();
+  const propertyId = creds?.propertyId || '493465239';
+
+  if (!creds || creds.unconfigured) {
+    return {
+      configured: false,
+      propertyId,
+      message: 'Set GA4_SERVICE_ACCOUNT_JSON on the backend to load live GA4 traffic and conversion funnel metrics.',
+    };
+  }
+  if (creds.invalidConfig) {
+    return { configured: false, propertyId, error: 'GA4_SERVICE_ACCOUNT_JSON is not valid JSON.' };
+  }
+
+  const cacheKey = `${propertyId}:${range}`;
+  const now = Date.now();
+  const cached = !deps.skipCache && ga4Cache.get(cacheKey);
+  if (cached && now - cached.at < GA4_CACHE_TTL_MS) {
+    return cached.data;
+  }
+
+  const startDate = days ? `${days - 1}daysAgo` : '2024-01-01';
+  const dateRanges = [{ startDate, endDate: 'today' }];
+
+  try {
+    const accessToken = deps.getAccessToken
+      ? await deps.getAccessToken(creds)
+      : (await new JWT({ email: creds.clientEmail, key: creds.privateKey, scopes: [GA4_SCOPE] }).getAccessToken()).token;
+
+    const fetchFn = deps.fetchImpl || fetch;
+    const response = await fetchFn(`https://analyticsdata.googleapis.com/v1beta/properties/${propertyId}:batchRunReports`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        'Content-Type': 'application/json',
+      },
+      signal: AbortSignal.timeout(8000),
+      body: JSON.stringify({
+        requests: [
+          {
+            dateRanges,
+            metrics: [
+              { name: 'activeUsers' },
+              { name: 'sessions' },
+              { name: 'screenPageViews' },
+              { name: 'ecommercePurchases' },
+              { name: 'purchaseRevenue' },
+            ],
+          },
+          {
+            dateRanges,
+            dimensions: [{ name: 'eventName' }],
+            metrics: [{ name: 'eventCount' }],
+            dimensionFilter: {
+              filter: {
+                fieldName: 'eventName',
+                inListFilter: { values: ['view_item', 'add_to_cart', 'begin_checkout', 'purchase'] },
+              },
+            },
+          },
+          {
+            dateRanges,
+            dimensions: [{ name: 'pagePath' }],
+            metrics: [{ name: 'screenPageViews' }, { name: 'activeUsers' }],
+            orderBys: [{ metric: { metricName: 'screenPageViews' }, desc: true }],
+            limit: 8,
+          },
+          {
+            dateRanges,
+            dimensions: [{ name: 'sessionSource' }, { name: 'sessionMedium' }],
+            metrics: [{ name: 'sessions' }, { name: 'activeUsers' }],
+            orderBys: [{ metric: { metricName: 'sessions' }, desc: true }],
+            limit: 6,
+          },
+          {
+            dateRanges,
+            dimensions: [{ name: 'searchTerm' }],
+            metrics: [{ name: 'eventCount' }],
+            orderBys: [{ metric: { metricName: 'eventCount' }, desc: true }],
+            limit: 8,
+          },
+        ],
+      }),
+    });
+
+    if (!response.ok) {
+      return { configured: true, propertyId, error: `GA4 Data API returned HTTP ${response.status}.` };
+    }
+
+    const payload = await response.json();
+    const [overviewRep, funnelRep, pagesRep, channelsRep, searchRep] = payload.reports || [];
+    const overviewRow = overviewRep?.rows?.[0]?.metricValues || [];
+    const funnelCounts = { view_item: 0, add_to_cart: 0, begin_checkout: 0, purchase: 0 };
+    for (const row of funnelRep?.rows || []) {
+      const name = row.dimensionValues?.[0]?.value;
+      if (Object.hasOwn(funnelCounts, name)) {
+        funnelCounts[name] = Number(row.metricValues?.[0]?.value) || 0;
+      }
+    }
+
+    const data = {
+      configured: true,
+      propertyId,
+      overview: {
+        activeUsers: Number(overviewRow[0]?.value) || 0,
+        sessions: Number(overviewRow[1]?.value) || 0,
+        pageViews: Number(overviewRow[2]?.value) || 0,
+        purchases: Number(overviewRow[3]?.value) || 0,
+        purchaseRevenue: roundMoney(overviewRow[4]?.value),
+      },
+      funnel: funnelCounts,
+      topPages: (pagesRep?.rows || []).map((row) => ({
+        path: row.dimensionValues?.[0]?.value || '/',
+        views: Number(row.metricValues?.[0]?.value) || 0,
+        users: Number(row.metricValues?.[1]?.value) || 0,
+      })),
+      topChannels: (channelsRep?.rows || []).map((row) => ({
+        source: row.dimensionValues?.[0]?.value || '(direct)',
+        medium: row.dimensionValues?.[1]?.value || '(none)',
+        sessions: Number(row.metricValues?.[0]?.value) || 0,
+        users: Number(row.metricValues?.[1]?.value) || 0,
+      })),
+      topSearches: (searchRep?.rows || [])
+        .map((row) => ({
+          term: row.dimensionValues?.[0]?.value || '',
+          count: Number(row.metricValues?.[0]?.value) || 0,
+        }))
+        .filter((item) => item.term && item.term !== '(not set)'),
+    };
+
+    if (!deps.skipCache) ga4Cache.set(cacheKey, { at: now, data });
+    return data;
+  } catch {
+    return { configured: true, propertyId, error: 'Unable to fetch GA4 data right now.' };
+  }
+}
+
+export async function getAdminAnalyticsOverview(range = '30d', deps = {}) {
+  const [store, ga4] = await Promise.all([
+    getStoreAnalytics(range),
+    getGa4Analytics(range, deps),
+  ]);
+  return { ...store, ga4 };
+}
