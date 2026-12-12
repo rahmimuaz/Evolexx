@@ -8,161 +8,108 @@ const PrivacyPolicy = () => {
       <div className="legal-container">
         <div className="legal-header">
           <h1>Privacy Policy</h1>
-          <p className="last-updated">Last updated: January 2025</p>
+          <p className="last-updated">Last updated: December 11, 2026</p>
         </div>
 
         <div className="legal-content">
           <section className="legal-section">
             <h2>1. Introduction</h2>
-            <p>
-              At Evolexx ("we," "our," or "us"), we are committed to protecting your privacy. This Privacy Policy 
-              explains how we collect, use, disclose, and safeguard your information when you visit our website 
-              or make a purchase from our store.
-            </p>
-            <p>
-              Please read this privacy policy carefully. By using our website, you consent to the practices 
-              described in this policy.
-            </p>
+            <p>EVOLEXX ("we", "our" or "us") uses information to operate this online store, manage customer accounts and fulfil orders. This policy explains what information the website handles, why it is used and how you can contact us about it.</p>
+            <p>Optional analytics requires your separate consent. Using the website, creating an account or placing an order does not by itself grant analytics consent.</p>
           </section>
 
           <section className="legal-section">
             <h2>2. Information We Collect</h2>
-            
-            <h3>Personal Information</h3>
-            <p>We may collect personal information that you voluntarily provide, including:</p>
+            <h3>Account, Order and Payment Information</h3>
             <ul>
-              <li>Name and contact information (email address, phone number)</li>
-              <li>Billing and shipping addresses</li>
-              <li>Payment information (credit card numbers, bank details)</li>
-              <li>Account credentials (username, password)</li>
-              <li>Order history and preferences</li>
+              <li>Your name, email address and account information when you register or sign in.</li>
+              <li>Your delivery name, address, telephone number, ordered products, quantities, prices and order status when you shop with us.</li>
+              <li>For email/password accounts, your password is processed to authenticate you and stored as a salted bcrypt hash, not as a plaintext password.</li>
+              <li>If you choose Google sign-in, we use the verified name, email address and Google account identifier supplied for authentication. We do not receive your Google password.</li>
+              <li>We currently offer Cash on Delivery (COD) and Bank Transfer. We record the selected payment method, order amount and payment status. For bank transfer, we also receive the image or PDF receipt you upload and link it to your account and order. A receipt may contain a transaction reference, bank or account information, amount and date, depending on what you upload. Please avoid including unrelated information.</li>
+              <li>Information you choose to provide when contacting us about an order or support request.</li>
             </ul>
-
-            <h3>Automatically Collected Information</h3>
-            <p>When you visit our website, we automatically collect certain information:</p>
-            <ul>
-              <li>Device information (browser type, operating system)</li>
-              <li>IP address and location data</li>
-              <li>Pages visited and time spent on our site</li>
-              <li>Referring website addresses</li>
-              <li>Cookies and similar tracking technologies</li>
-            </ul>
+            <p>The current website checkout does not collect credit card numbers or card security codes.</p>
+            <h3>Technical Information</h3>
+            <p>Our website and service providers process technical information, such as IP addresses, request information and browser information, to deliver the website, maintain sessions and protect against misuse. Optional analytics is described separately below.</p>
           </section>
 
           <section className="legal-section">
             <h2>3. How We Use Your Information</h2>
-            <p>We use the collected information for the following purposes:</p>
             <ul>
-              <li>Process and fulfill your orders</li>
-              <li>Send order confirmations and shipping updates</li>
-              <li>Respond to your inquiries and provide customer support</li>
-              <li>Send promotional emails and newsletters (with your consent)</li>
-              <li>Improve our website and services</li>
-              <li>Detect and prevent fraud</li>
-              <li>Comply with legal obligations</li>
+              <li>Create and authenticate accounts, verify email access and maintain your cart.</li>
+              <li>Process orders, review bank-transfer receipts and arrange delivery.</li>
+              <li>Send verification codes, order confirmations and order-status messages.</li>
+              <li>Respond to customer enquiries and resolve payment or delivery issues.</li>
+              <li>Operate and secure the website and meet applicable legal obligations.</li>
+              <li>Understand website and shopping activity through optional analytics, only with your consent.</li>
             </ul>
           </section>
 
           <section className="legal-section">
-            <h2>4. Information Sharing</h2>
-            <p>We may share your information with:</p>
+            <h2>4. Service Providers and Information Sharing</h2>
+            <p>We use the following services for the purposes described here:</p>
             <ul>
-              <li><strong>Service Providers:</strong> Third parties who help us operate our business (payment processors, shipping carriers, email services)</li>
-              <li><strong>Business Partners:</strong> Trusted partners for joint promotions or services</li>
-              <li><strong>Legal Requirements:</strong> When required by law or to protect our rights</li>
-              <li><strong>Business Transfers:</strong> In connection with mergers, acquisitions, or sale of assets</li>
+              <li><strong>Vercel and Railway:</strong> website and application hosting, including processing requests needed to use the store.</li>
+              <li><strong>MongoDB Atlas:</strong> database hosting for account, cart, order and related application records.</li>
+              <li><strong>Cloudinary:</strong> storage and delivery of product images and videos, and storage of uploaded bank-transfer receipts.</li>
+              <li><strong>Google:</strong> optional Google sign-in, website fonts, and consent-gated Google Analytics as described below. Google sign-in and font delivery are separate from optional analytics.</li>
+              <li><strong>Resend:</strong> delivery of verification codes and transactional messages, which may include your email address and relevant order details.</li>
+              <li><strong>Third-party courier services:</strong> we use third-party couriers to fulfil orders. We may share necessary recipient information, including the delivery name, address and telephone number, together with necessary order and COD details, with courier providers to arrange and complete delivery. Contact us for the courier used for your order.</li>
+              <li><strong>WhatsApp (Meta):</strong> if you choose a WhatsApp contact link, you leave the website to use WhatsApp. Information you send there is also handled under WhatsApp's terms and privacy policy.</li>
             </ul>
-            <p>
-              We do <strong>not</strong> sell, rent, or trade your personal information to third parties for 
-              their marketing purposes.
-            </p>
+            <p>Information may also be disclosed where required by applicable law or necessary to respond to a lawful request.</p>
+            <p>Some providers may process or store information outside Sri Lanka. Their handling of information is also described in their own terms and privacy policies. Please contact us if you have questions about these services or international processing.</p>
           </section>
 
           <section className="legal-section">
-            <h2>5. Cookies and Tracking</h2>
-            <p>
-              We use cookies and similar tracking technologies to enhance your browsing experience. Cookies are 
-              small data files stored on your device that help us:
-            </p>
-            <ul>
-              <li>Remember your preferences and settings</li>
-              <li>Keep items in your shopping cart</li>
-              <li>Analyze website traffic and usage patterns</li>
-              <li>Deliver personalized content and advertisements</li>
-            </ul>
-            <p>
-              You can control cookies through your browser settings. However, disabling cookies may affect 
-              website functionality.
-            </p>
+            <h2>5. Cookies and Optional Analytics</h2>
+            <p>Essential cookies and browser storage support sign-in, your cart and your cookie preferences. Optional Google Analytics 4 (GA4) loads only after you accept analytics cookies. Rejecting analytics does not prevent shopping.</p>
+            <p>With consent, analytics uses pseudonymous browser identifiers, sanitized page information, shopping events, limited device/browser categories and approximate country/region information where available. Page details are generalized and private URL information is removed. We do not send customer names, email addresses, telephone numbers, delivery addresses, passwords, authentication tokens, bank details or receipt files to GA4. Search terms and campaign values are omitted unless they match a limited approved set.</p>
+            <p>Enhanced Measurement, Google Signals, user-provided data collection and advertising personalization are disabled. Granular location and device data collection is also disabled, so analytics is not configured to collect city-level location or detailed device attributes. All optional account data-sharing settings are off.</p>
+            <p>Google processes IP addresses when analytics requests are received, including to derive approximate location. According to <a href="https://support.google.com/analytics/answer/2763052?hl=en" target="_blank" rel="noreferrer">Google's documentation on GA4 IP handling</a>, GA4 does not log or store IP addresses. This describes GA4; it does not mean our hosting or security services never process IP addresses.</p>
+            <p>Use Cookie settings at the bottom of any page to accept, reject or withdraw analytics consent. Your browser preference is valid for 180 days from your most recent choice; ordinary browsing does not renew that period. We configure GA4 cookies with a 180-day lifetime and automatic expiry renewal on page loads disabled. Browser restrictions or clearing your cookies may shorten their lifetime. Browser preferences and cookies are separate from Google's data-retention settings below.</p>
+            <p>Withdrawal disables analytics, removes this site's GA4 cookies and reloads the page to stop the tag; unsaved form entries may be lost. It does not erase information already received by Google. Consent and order-event deduplication are stored in this browser. Purchase analytics records the merchandise value of orders placed, rather than confirmed payment or delivered revenue; delivery charges are reported separately where available.</p>
+            <p>Google may process analytics information outside Sri Lanka. Read <a href="https://policies.google.com/privacy" target="_blank" rel="noreferrer">Google's privacy policy</a> and <a href="https://policies.google.com/technologies/partner-sites" target="_blank" rel="noreferrer">how Google uses information from sites and apps that use its services</a>.</p>
           </section>
 
           <section className="legal-section">
             <h2>6. Data Security</h2>
-            <p>
-              We implement appropriate technical and organizational measures to protect your personal information 
-              against unauthorized access, alteration, disclosure, or destruction. These measures include:
-            </p>
-            <ul>
-              <li>SSL encryption for data transmission</li>
-              <li>Secure payment processing through trusted providers</li>
-              <li>Regular security assessments and updates</li>
-              <li>Limited access to personal information by employees</li>
-            </ul>
-            <p>
-              However, no method of transmission over the Internet is 100% secure. We cannot guarantee absolute 
-              security of your data.
-            </p>
+            <p>The website uses HTTPS, password hashing, sign-in verification and access checks for private account and order information. New payment-receipt uploads use restricted access. These measures reduce risk, but no website, transmission method or storage system can be guaranteed completely secure.</p>
           </section>
 
           <section className="legal-section">
-            <h2>7. Your Rights</h2>
-            <p>You have the following rights regarding your personal information:</p>
-            <ul>
-              <li><strong>Access:</strong> Request a copy of the information we hold about you</li>
-              <li><strong>Correction:</strong> Request correction of inaccurate information</li>
-              <li><strong>Deletion:</strong> Request deletion of your personal information</li>
-              <li><strong>Opt-out:</strong> Unsubscribe from marketing communications</li>
-              <li><strong>Data Portability:</strong> Request your data in a portable format</li>
-            </ul>
-            <p>
-              To exercise these rights, please contact us at <strong>evolexxlk@gmail.com</strong>.
-            </p>
+            <h2>7. Your Privacy Requests</h2>
+            <p>You can contact us to request access to, correction of or deletion of personal information we hold about you, or to raise a concern about its use. We may need to verify your identity before acting on a request. We consider requests according to applicable law and any legitimate need to retain information for outstanding orders, disputes or legal obligations.</p>
+            <p>You can withdraw optional analytics consent at any time through Cookie settings without losing access to essential shopping functions. Contact <strong>evolexxlk@gmail.com</strong> for other privacy requests.</p>
           </section>
 
           <section className="legal-section">
             <h2>8. Data Retention</h2>
-            <p>
-              We retain your personal information for as long as necessary to fulfill the purposes outlined in 
-              this policy, unless a longer retention period is required by law. Order information is typically 
-              retained for 7 years for accounting and legal purposes.
-            </p>
+            <p>We retain account, order, delivery, payment-receipt and support information for as long as needed to operate accounts, fulfil orders, resolve queries or disputes, maintain necessary business records and meet applicable legal obligations. The appropriate period depends on the information and its purpose.</p>
+            <p>GA4 event data and user data retention are each configured to two months. Resetting retention on new activity is disabled. Google applies deletion through its retention processes. These settings do not affect standard aggregated reports, which may remain available beyond two months, as explained in <a href="https://support.google.com/analytics/answer/7667196" target="_blank" rel="noreferrer">Google's data-retention documentation</a>.</p>
+            <p>The two-month Google-side retention settings are distinct from the 180-day validity of your browser consent preference and the configured GA4 cookie lifetime. Withdrawing consent stops future analytics collection; requests about previously collected information can be sent to us.</p>
           </section>
 
           <section className="legal-section">
-            <h2>9. Children's Privacy</h2>
-            <p>
-              Our website is not intended for children under 16 years of age. We do not knowingly collect 
-              personal information from children. If we learn that we have collected information from a child, 
-              we will delete it promptly.
-            </p>
+            <h2>9. Purchasing Eligibility and Children's Privacy</h2>
+            <p>You must be at least 18 years old to purchase from EVOLEXX. This purchasing requirement is separate from general website browsing; it does not mean that everyone who visits the website is an adult or that we do not process any information relating to children. Optional analytics still requires separate consent.</p>
+            <p>If you are a parent or guardian and believe a child has provided personal information to this store, please contact us. We will review the circumstances and consider appropriate steps, including deletion where appropriate and consistent with applicable obligations.</p>
           </section>
 
           <section className="legal-section">
             <h2>10. Changes to This Policy</h2>
-            <p>
-              We may update this Privacy Policy from time to time. We will notify you of any changes by posting 
-              the new policy on this page and updating the "Last updated" date. Your continued use of our website 
-              after changes constitutes acceptance of the revised policy.
-            </p>
+            <p>We may update this policy to reflect changes to the website or how information is handled. Updates will appear on this page with a revised date. Continued website use does not grant optional analytics consent or replace your separate analytics choice.</p>
           </section>
 
           <section className="legal-section">
             <h2>11. Contact Us</h2>
-            <p>If you have any questions about this Privacy Policy, please contact us:</p>
+            <p>For privacy questions or requests, please contact EVOLEXX:</p>
             <ul className="contact-list">
-              <li><strong>Email:</strong> evolexxlk@gmail.com</li>
+              <li><strong>Business name:</strong> EVOLEXX</li>
+              <li><strong>Address:</strong> 433/1, Kandy Road, Beligammana, Mawanella, Sri Lanka</li>
+              <li><strong>Email:</strong> <a href="mailto:evolexxlk@gmail.com">evolexxlk@gmail.com</a></li>
               <li><strong>Phone:</strong> +94 75 603 1924</li>
-              <li><strong>Address:</strong> 433/1, Kandy Road, Mawanella, Sri Lanka</li>
             </ul>
           </section>
         </div>
@@ -173,4 +120,3 @@ const PrivacyPolicy = () => {
 };
 
 export default PrivacyPolicy;
-

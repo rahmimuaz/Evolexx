@@ -1,3 +1,4 @@
+import { analytics } from '../../analytics';
 import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useUser } from '../../context/UserContext';
@@ -52,6 +53,7 @@ const Register = ({ asModal = false, onSuccess, onSwitchLogin }) => {
     try {
       const result = challengeId ? await verifyEmail(email, challengeId, code) : await register(name, email, password);
       if (result.requiresVerification) { setChallengeId(result.challengeId); return; }
+      analytics.event('sign_up', { method: 'email' });
       if (onSuccess) onSuccess();
       else navigate('/');
     } catch (error) {

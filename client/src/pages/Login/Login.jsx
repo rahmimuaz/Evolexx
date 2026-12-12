@@ -1,3 +1,4 @@
+import { analytics } from '../../analytics';
 // src/components/Auth/Login.jsx (or wherever your Login component is located)
 
 import React, { useState } from 'react';
@@ -22,6 +23,7 @@ const Login = ({ asModal = false, onSuccess, onSwitchRegister, sourcePage }) => 
     try {
       const result = challengeId ? await verifyEmail(email, challengeId, code) : await login(email, password);
       if (result.requiresVerification) { setChallengeId(result.challengeId); return; }
+      analytics.event('login', { method: 'email' });
       if (onSuccess) onSuccess();
       else navigate('/');
     } catch (error) {
@@ -39,6 +41,7 @@ const Login = ({ asModal = false, onSuccess, onSwitchRegister, sourcePage }) => 
 
       // Use context method to update user state & localStorage
       setUser(res.data);
+      analytics.event('login', { method: 'google' });
 
       if (onSuccess) onSuccess();
       else navigate('/');

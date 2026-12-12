@@ -1,3 +1,5 @@
+import { cartAnalyticsItems } from '../../analytics';
+import { useAnalyticsView } from '../../analytics/useAnalyticsView';
 import React from 'react';
 import { getItemPrice, getItemStock } from '../../utils/cartSelection';
 import { useCart } from '../../context/CartContext';
@@ -10,6 +12,7 @@ const API_BASE_URL = process.env.REACT_APP_API_BASE_URL;
 const Cart = () => {
   const { cartItems, updateQuantity, removeFromCart } = useCart();
   const navigate = useNavigate();
+  useAnalyticsView('view_cart', cartAnalyticsItems(cartItems));
 
   const handleQuantityChange = (id, type) => {
     const item = cartItems.find(i => i._id === id);

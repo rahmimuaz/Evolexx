@@ -1,3 +1,4 @@
+import { analytics, itemFromProduct } from '../../analytics';
 import React, { useState, useEffect, useRef } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useUser } from '../../context/UserContext';
@@ -128,6 +129,10 @@ const Navbar = () => {
         .then(res => res.json())
         .then(data => {
           setSearchResults(Array.isArray(data) ? data : []);
+          if (Array.isArray(data)) {
+            analytics.event('view_search_results', { search_term: searchQuery, result_count: data.length });
+            analytics.event('view_item_list', { items: data.map(p => itemFromProduct(p)), item_list_id: 'search' }, true);
+          }
           setSearchError(null);
         })
         .catch(() => setSearchError('Error fetching results'))
@@ -202,7 +207,7 @@ const Navbar = () => {
                       <div
                         className="search-suggestion-item"
                         key={product._id}
-                        onClick={() => handleSearchSelect(product.slug || product._id)}
+                        onClick={() => { analytics.event('select_item', { items: [itemFromProduct(product)], item_list_id: 'search' }); handleSearchSelect(product.slug || product._id); }}
                       >
                         <img
                           src={product.images?.[0]}

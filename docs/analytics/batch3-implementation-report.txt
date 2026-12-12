@@ -1,0 +1,246 @@
+EVOLEXX — Batch 3 GA4 implementation review
+Date: December 11, 2026 (Asia/Colombo)
+Status: Implemented and tested locally. NOT pushed or deployed. Production activation remains disabled.
+Base commit: 0e002f093ca0fd8b6688d2dd3f9fe136f8d1b325
+
+SCOPE AND AUDIT
+The storefront uses Vite, React Router, UserContext and CartContext. Login/registration finish through email verification; Google sign-in has a separate successful API callback. Cart changes are server-backed. Checkout creates COD or bank-transfer orders via POST /api/orders; the backend returns HTTP 201 with authoritative item prices and totals. Confirmation pages subsequently fetch the existing order.
+No existing GA4, GTM, Meta Pixel or cookie-consent implementation was found in the relevant repository sources. Facebook/Open Graph metadata is not a pixel. No Meta code was altered. Account-level tag injection outside the repository was not verified.
+The original public-page/session separation, protected-route initialization, independent product/recommendation loading, responsive images, hero video selection and signed API proxy are preserved.
+
+ARCHITECTURE AND COST
+One dependency-free storefront service controls the Google tag and constructs every analytics payload. Event names and outgoing parameters are allowlisted. No new API endpoints, database writes, indexes, queues, subscriptions or paid services are introduced. Existing GA4 property/hosting are reused; ordinary hosting bandwidth and Google tag transfer still apply.
+Activation requires ALL of: production build, VERCEL_ENV=production at build time, REACT_APP_ANALYTICS_ENABLED=true, a valid measurement ID, HTTPS, and exact hostname evolexx.lk or www.evolexx.lk. Localhost, preview hosts, preview deployments, admin hosts/routes and navigator.webdriver sessions are excluded. Admin code does not import this service.
+No gtag script, preconnect, analytics request or interaction replay is created before consent. After acceptance, one async script loads; consent defaults are queued as denied before analytics-only consent is granted. Advertising storage, advertising user data and personalization remain denied. Google Signals and ad-personalization signals are explicitly disabled. Another pre-existing Google tag causes this integration to fail closed instead of duplicating it.
+
+ENVIRONMENT (EXAMPLE FILE ONLY; NO REAL ENVIRONMENT FILES CHANGED)
+REACT_APP_GA_MEASUREMENT_ID=G-N5KYTFYYG9
+REACT_APP_ANALYTICS_ENABLED=false
+VERCEL_ENV is supplied by Vercel; the Vite config embeds it as REACT_APP_DEPLOYMENT_ENV. Do not manually set the derived variable.
+For a later approved production activation, set the measurement ID and enable flag ONLY on the storefront production environment, after the GA4 configuration steps below. Leave previews disabled. Measurement IDs are public identifiers, not API secrets.
+The ordinary local build was restored with analytics disabled. Browser tests build a separate temporary enabled artifact, intercept ALL its requests and remove that artifact afterward. They cannot send data to the real property or production API.
+
+CONSENT
+Equal-access Accept analytics / Reject optional cookies controls appear without changing page layout. Cookie settings remains available on every storefront page. Preferences use versioned localStorage and expire after 180 days. Essential sign-in/cart storage is untouched.
+Withdrawal disables collection, removes this site's _ga cookies and the tag element, clears its queue and reloads to unload vendor timers/listeners. This intentional reload is disclosed in the UI and can discard unsaved form inputs. Cross-tab withdrawal is honored. If persistence fails, withdrawal still disables analytics in the current document; the UI reports that the preference could not be saved. A later successful acceptance safely restarts the tag.
+Previously transmitted data is not erased by withdrawal. Consent is browser/origin-specific: apex and www localStorage preferences are separate. Existing canonical-domain behavior is unchanged.
+
+EVENT MAPPING
+page_view              Once per pathname navigation; repeated renders do not duplicate it. Returning to a previous pathname counts again. Query/hash-only changes do not create pageviews.
+view_search_results    After a successful debounced search response; result_count includes zero. Only a conservative, fixed product-term vocabulary is allowed. Unknown terms are omitted with search_term_redacted=true.
+sign_up                After email registration verification succeeds; not on the initial OTP challenge.
+login                  After successful email verification/direct email login or Google-login API success; never during session restoration.
+view_item_list         Rendered catalog page, category page, new-arrivals carousel, related products and search results. Bounded item payloads and per-navigation view deduplication.
+select_item            Clicks in those product lists, including search results.
+view_item              Primary product loaded; recommendations are not awaited.
+add_to_cart            Successful cart addition or positive quantity adjustment.
+remove_from_cart       Successful removal or negative quantity adjustment. Checkout cart clearing is not a removal event.
+view_cart              Non-empty cart contents displayed, including quantity changes.
+begin_checkout         Authenticated checkout with non-empty cart contents.
+add_shipping_info      Validated checkout submission; only fixed shipping_tier, never address fields.
+add_payment_info       Validated checkout submission; payment_type is cod or bank_transfer. This represents method selection, not successful payment/proof verification.
+purchase               HTTP 201 order creation only. Both COD and bank transfer supported. Not fired by order-detail/confirmation page reads, failures or later consent acceptance.
+whatsapp_click         Delegated WhatsApp anchor clicks; no phone number, URL or message text.
+contact_click          Contact-page, telephone or email anchor clicks; only contact_page/phone/email method enum.
+
+Public catalog item fields: stable MongoDB product item_id, item_name, item_brand when available, item_category when available, numeric price and quantity. Missing/invalid optional fields are omitted. LKR is used consistently; value is the sum of item price × quantity. Product/variation prices are used for browsing/cart events. Purchases use saved net order-item prices, including product/variation discounts. GA4 value excludes shipping and tax. A valid order is no longer rejected just because its final payable total differs from its merchandise subtotal. Explicit numeric shippingPrice/taxPrice, when present on the successful response, map separately to shipping/tax; no fee is guessed from a total difference. Current checkout charges zero shipping, saves discounted unit prices, and has no separate tax or order-level coupon fields. No backend contract/schema was changed. Future order-level discounts require authoritative net line prices before accurate reporting can be supported.
+Purchase transaction_id is the opaque order _id, with payment_type and order_stage=placed. No customer identifier is sent. GA4 purchase revenue here means ORDER PLACEMENT VALUE, not collected cash, cleared bank transfers, delivered revenue or accounting revenue. Refund/cancellation/delivery reconciliation is outside this batch.
+A browser-local ledger of the last 200 order IDs is written before dispatch. Storage failure suppresses the purchase event without affecting checkout. Combined with creation-only triggering, this prevents confirmation refresh/navigation/rerender duplicates. It is not cross-device or server-side exactly-once delivery, and no retries/replay of unconsented orders are added.
+
+PRIVACY / SECURITY
+Only explicit fields cross the service boundary; entire user, order, shipping, payment, cart or product objects are never forwarded. Purchase extraction takes only approved catalog fields and order values. Names/emails/phones/addresses/tokens/passwords/receipts/bank details are excluded.
+page_location uses a fixed canonical origin and route templates. Product slugs, order IDs, invoice tokens, query parameters and fragments are removed; private routes are generalized. page_title is fixed and page_referrer is empty. HTTP referrer policy on the GA script is origin-only.
+UTM source/medium allow only fixed enums. Source: google, instagram, facebook, tiktok, whatsapp, newsletter. Medium: organic, social, paid_social, cpc, email, referral, messaging. Arbitrary campaign names/IDs/content/terms and unknown source/medium values are overridden as '(not set)', preventing raw UTM fallback. Organic/referral and detailed campaign attribution are consequently limited rather than guessed.
+Search text uses a finite product vocabulary and bounded model-number tokens. This deliberately sacrifices long-tail search insight to avoid collecting arbitrary user input. Catalog names/categories are trusted public merchant data, with length and obvious sensitive-string guards; future product-feed changes must retain that boundary.
+No user_id, user_properties, enhanced conversions or user-provided data are configured. Google still processes ordinary network/device data and pseudonymous GA cookies after consent; this is disclosed in the privacy policy.
+Only CSP is changed in the two storefront Vercel files: add www.googletagmanager.com to script-src, www.google-analytics.com and region1.google-analytics.com to connect-src. No wildcard or unsafe-inline scripts were added. All other security headers, existing CSP directives, Google OAuth allowances and strict-origin-when-cross-origin remain intact. No admin, backend, middleware/proxy, Railway or DNS changes.
+
+VALIDATION
+26 focused Node tests pass (rerun for this final correction): default denial, consent initialization, rejection/withdrawal, blocked storage, expiry, supported environments/hosts, admin/bot exclusion, duplicate-tag prevention, SPA dedup, e-commerce payloads, search/campaign privacy, COD/bank purchase validation/dedup and safe failure handling.
+24 distinct Playwright tests pass: the complete 23-test suite (12 new analytics checks plus all 11 existing storefront regressions), followed by the additional targeted product/category route-transition regression. Final review added route/data association guards so prior-page content cannot be counted while the next product/category loads. Coverage includes the CSP-enforced built app, no tag before consent, acceptance/rejection/reload, preview/localhost/admin-host exclusion, email login/registration verification, both payment flows and bank-proof fixture upload, failed checkout, denied-consent checkout, cart removal, product/search selections, URL/payload privacy, mobile consent sizing and cross-tab withdrawal. Google tag code is a local recorder; production-host URLs are virtual origins fulfilled from local files.
+Existing regression coverage retained: public rendering during session initialization, protected-page waits, late-session login race, product/recommendation independence, both hero media variants, responsive image transforms, anonymous-checkout protection and invoice/PDF behavior.
+No production order/customer/test records were created. Backend tests were not repeated because backend/proxy code is unchanged. The previously completed production Google sign-in tests were not repeated; its request/credentials/security settings are unchanged, and only its successful UI callback gains an analytics event.
+Final privacy correction: 5 targeted Playwright tests passed (9.1 seconds): COD checkout/dedup, bank-transfer checkout/dedup, failed/denied-consent checkout, mobile privacy-policy content/layout, and deletion of seeded GA cookies while preserving an essential session cookie. The earlier 24-test browser coverage above was not unnecessarily rerun. Four added Node tests cover actual backend product/variation discount selection, explicit shipping/tax and payable differences, saved prices versus changed catalog data, and fixed cookie/consent expiry configuration. The production build passed with REACT_APP_ANALYTICS_ENABLED=false.
+Two initial browser failures were test-selector issues (hidden bank radio and search dropdown class); both were corrected and the final complete browser suite passed. Local builds and git diff --check pass. Existing Login/Register static-versus-dynamic import warnings remain; no unrelated bundle rewrite was made.
+
+PERFORMANCE (PRIOR BATCH 3 LOCAL BUILD MEASUREMENTS; BEFORE FINAL PRIVACY CORRECTION)
+These retained measurements are the previous audit snapshot, not fresh measurements of the final policy text/purchase correction. No Lighthouse or performance audit was repeated.
+Same installed dependencies and toolchain; baseline checked out from the base commit into a temporary directory. After build has analytics enabled. gzip uses Python's same level-9 compressor for both sides. See batch3-build-metrics.json for exact values.
+Initial JS raw: 329,252 -> 340,557 bytes (+11,305)
+Initial JS gzip: 110,062 -> 114,321 bytes (+4,259)
+Initial CSS raw: 69,900 -> 70,935 bytes (+1,035)
+Initial CSS gzip: 13,493 -> 13,729 bytes (+236)
+Combined initial gzip increase: 4,495 bytes (about 4.5 kB, 3.6%).
+The denied-consent path creates zero GA requests in tests. After consent there is one asynchronous tag load. Real vendor script transfer/execution, GA ingestion, field engagement, live LCP/INP and Lighthouse scores were NOT measured; mocked-tag tests cannot establish those results. No performance score is claimed. No new application API request or DB write is introduced.
+
+CONFIRMED GA4 ACCOUNT CONFIGURATION (OWNER-CONFIRMED; NOT REMOTELY CHANGED HERE)
+Account EVOLEXX; property EVOLEXX Website (493465239); stream 11355996528; measurement ID G-N5KYTFYYG9; currency LKR; timezone Asia/Colombo.
+- Event data retention: 2 months.
+- User data retention: 2 months.
+- Reset retention on new activity: disabled.
+- Enhanced Measurement, Google Signals and user-provided data collection: disabled.
+- Advertising personalization: disabled in all 307 regions.
+- Granular location and device data collection: disallowed in all 307 regions.
+- All four optional account data-sharing settings: off.
+- Internal traffic filter: Testing mode. This labels test matches; it is NOT an active exclusion filter.
+- User Data Collection Acknowledgement: pending.
+- Data Processing Terms: pending review.
+
+FINAL PRIVACY POLICY CORRECTIONS / REPOSITORY EVIDENCE
+The existing 11-section page structure, Legal.css classes, Footer and styling are preserved. Unsupported card collection, joint promotions, seven-year order retention, continued-use acceptance and unverified numeric child-age claims are removed. The owner subsequently confirmed a minimum purchasing age of 18; the final policy distinguishes that rule from general browsing and children's privacy. No registered business identity or registration number is invented.
+- backend/models/userModel.js: password pre-save uses salted bcrypt (cost 12); plaintext passwords are not retained by the model.
+- backend/controllers/orderController.js, backend/utils/productSelection.js and backend/models/Order.js: COD/bank transfer, successful creation 201, saved discounted unit prices and payment status. client/src/pages/CheckOut/Checkout.jsx currently sets shipping to zero. No order-level coupon or separate delivery/tax fields exist in the current order schema.
+- backend/controllers/uploadController.js and backend/models/PaymentProof.js: bank-transfer image/PDF uploads are owner-bound Cloudinary authenticated assets, linked to an order. Receipt contents depend on the customer's upload; arbitrary bank details are not forwarded to analytics.
+- Vercel configuration/deployment documentation and Railway deployment documentation identify the hosting services. MongoDB Atlas is documented and the backend uses Mongoose with its configured connection. Cloudinary config/upload services store media/receipts. backend/utils/sendEmail.js uses Resend (confirmed active by the owner; an SMTP fallback in code is not claimed to be an active additional provider). Google OAuth and the Google Fonts links in client/index.html support their respective disclosures. WhatsApp contact links initiate an external service only on customer action.
+- No named courier API integration was found. The owner confirmed third-party courier fulfilment. The policy describes sharing necessary recipient and order/COD information; no specific courier brand or API integration is invented. Cloudflare was previously described by the owner as DNS-only; repository inspection does not establish it as an application/customer-data proxy, so no such claim is made.
+- GA4 disclosure describes consent gating, pseudonymous identifiers, sanitized pages/search/campaigns, limited device categories and approximate country/region where available. Google receives/processes IP addresses for collection/geolocation but states GA4 does not log/store them. This statement does not extend to hosting/security logs.
+- Two-month Google event/user retention and reset-off are disclosed separately from browser preference/cookie lifetimes. Standard aggregated reports can outlive those retention periods. Business retention is based on operational needs and applicable obligations without an invented duration or guaranteed legal compliance.
+- Policy links both Google's privacy policy and its partner-sites explanation. Security statements are limited to implemented controls and do not promise absolute security.
+
+COOKIE VERIFICATION AND LIMITS
+The application configures cookie_expires=15552000 (180 days) and cookie_update=false. Google documents false as expiry relative to initial creation rather than refresh on each page load. Node tests verify these settings and that ordinary navigation/returning visits do not renew the 180-day localStorage consent timestamp. An explicit new choice starts a new preference period.
+The browser test creates actual _ga/_ga_N5KYTFYYG9 cookies on the intercepted storefront origin and verifies that withdrawal removes them while preserving an essential session cookie. It does not test vendor-created cookie lifetime. All Google JavaScript remains replaced with a local recorder in these tests: actual vendor expiry/refresh, live network payloads and ingestion have NOT been empirically verified. The policy therefore says 'We configure' the cookie lifetime; browser policies can shorten it. Live vendor verification requires a separately approved test property/session before activation. No real Google requests were sent.
+
+REMAINING OWNER REVIEW / MANUAL STEPS
+1. Review the pending Google Data Processing Terms and User Data Collection Acknowledgement; accept only after confirming that the statements apply to the business and this implementation.
+2. Owner-confirmed business details are applied: EVOLEXX; 433/1, Kandy Road, Beligammana, Mawanella, Sri Lanka; evolexxlk@gmail.com; +94 75 603 1924; third-party courier fulfilment; COD and Bank Transfer; minimum purchasing age 18. This is a purchasing eligibility rule, not a claim that browsing is restricted to adults or that a statutory child-data age is 18. No registered company name/number or automated age-verification feature was added. Review the Terms discrepancies below before publication.
+3. Decide whether/when the internal traffic filter should become Active after reviewing its matches. Testing mode does not exclude traffic. No account filter changes were made here.
+4. Optionally register event-scoped payment_type, order_stage and search_term_redacted custom definitions and result_count as a custom metric. Use built-in ecommerce dimensions where available. Do not register customer/contact identifiers.
+5. Treat purchase as order placement, not settled or delivered sales. The existing API cannot distinguish Google-created accounts from returning Google accounts, so no speculative Google sign_up event is sent.
+6. Review the local policy and Batch 3 diff, then approve deployment and production activation. Do not add another tag, GTM, Ads destination or Meta Pixel. Verify actual Google requests, cookie expiry/refresh, consent withdrawal, Realtime and privacy in a separately approved test property or consenting production session. No live validation or activation has occurred here.
+
+Other limits: browser blockers/rejection/missing storage lower measured totals; no recovery of events lost to blocked scripts or closing tabs. Rendered list impressions are not visibility/dwell-qualified ad impressions, and carousel items can be offscreen. Search tracking follows existing debounce responses, not an explicit submitted-query count. Counts are browser-based, not identifiable people. No backend analytics, paid/delivered revenue reconciliation or Batch 4 dashboard is included.
+MONGODB RECOVERY STATUS (OWNER-CONFIRMED)
+Successful recovery test: 53 documents, 15 collections and 33 indexes recovered; zero document restoration failures. GZIP and SHA-256 verification passed. This supersedes the earlier pending recovery-verification status; no recovery operation was repeated in this batch. A secondary encrypted backup copy remains pending. These results do not establish that recurring production backups are scheduled. Previously committed MongoDB/Cloudinary/Google OAuth credential rotations remain deferred and unresolved; no credentials were rotated.
+
+PRODUCTION CHECKLIST (NOT EXECUTED)
+- Complete the GA4 account checks above before turning on the enable flag.
+- Review only Batch 3 files; leave the existing untracked Batch 2 production reports separate.
+- Verify current GitHub/Vercel deployment triggers to avoid unintended backend/admin deploys.
+- Obtain approval to push/deploy and change storefront production env variables.
+- Configure storefront-only production measurement ID/enable flag, build and deploy approved source. No backend deployment or new credentials are required.
+- Verify consent-denied network silence, acceptance, settings/withdrawal, sanitized SPA events and no duplicate pageviews with the REAL tag; review CSP console errors without broadening policy speculatively.
+- Verify normal sign-in/cart/checkout and real order creation non-destructively; do not seed fake orders/analytics into production.
+- Confirm production-origin behavior and preview exclusion. Monitor collection against expected consent limitations, not raw order totals.
+
+ROLLBACK (NOT EXECUTED)
+Promote the previous approved storefront deployment for immediate code/CSP rollback if a regression occurs. Alternatively set REACT_APP_ANALYTICS_ENABLED=false and rebuild/redeploy the storefront after approval; this is a build-time switch, not an instant runtime toggle. Already-open tabs require reload to receive a rollback. No schema/data migration or backend rollback is needed. Existing GA reports/data are not erased. Never disable other security headers or change OAuth/DNS to address an analytics problem.
+
+REPRODUCIBLE LOCAL COMMANDS
+REACT_APP_ANALYTICS_ENABLED=false npm run build --prefix client
+npm run test:analytics:unit --prefix client
+npm test --prefix client -- --workers=2
+Browser tests require permission to bind localhost and use installed Chrome. The new analytics suite creates its own temporary production-like artifact and intercepts all requests; there is no need to enable the ordinary local build or edit .env.
+
+FILES CHANGED IN THIS FINAL PRIVACY FOLLOW-UP ONLY
+client/src/pages/Legal/PrivacyPolicy.jsx
+client/src/analytics/core.mjs
+client/tests/analytics.node.mjs
+client/tests/analytics.spec.cjs
+docs/analytics/batch3-implementation-report.txt
+Other existing Batch 3 working-tree changes are preserved. No backend/schema/configuration files were changed in this follow-up. No push, deployment, production environment update or database operation was performed. Production analytics remains disabled.
+
+FULL BATCH 3 FILE INVENTORY (INCLUDING PRIOR IMPLEMENTATION)
+FILES CREATED
+client/src/analytics/core.mjs — environment/consent boundary, sanitizers, schema, dedup
+client/src/analytics/index.js — storefront instance and cart item adapter
+client/src/analytics/useAnalyticsView.js — deduplicated view hooks and consent refresh
+client/src/analytics/AnalyticsConsent.jsx — consent/settings and SPA/custom link events
+client/src/analytics/AnalyticsConsent.css — scoped responsive consent styles
+client/tests/analytics.node.mjs — focused service/privacy tests
+client/tests/analytics.spec.cjs — isolated built-app browser tests
+docs/analytics/batch3-implementation-report.txt
+docs/analytics/batch3-build-metrics.json
+
+FILES MODIFIED
+client/.env.example; client/package.json; client/vite.config.mjs
+client/src/App.jsx
+client/src/context/CartContext.jsx
+client/src/components/Navbar/Navbar.jsx; client/src/components/Navbar/MobileNavbar.jsx
+client/src/pages/Home/Homepage.jsx; client/src/pages/Category/CategoryPage.jsx
+client/src/pages/ProductDetails/ProductDetail.jsx; client/src/pages/CartPage/Cart.jsx
+client/src/pages/CheckOut/Checkout.jsx
+client/src/pages/Login/Login.jsx; client/src/pages/Login/Register.jsx
+client/src/pages/Legal/PrivacyPolicy.jsx
+client/vercel.json; vercel.json
+
+OFFICIAL REFERENCES
+Basic consent and default/update ordering:
+https://developers.google.com/tag-platform/security/guides/consent
+Manual SPA pageviews and the Enhanced Measurement history caveat:
+https://developers.google.com/analytics/devguides/collection/ga4/views
+Privacy, campaign overrides and cookie configuration fields:
+https://developers.google.com/analytics/devguides/collection/ga4/reference/config
+
+Final policy/ecommerce references:
+https://support.google.com/analytics/answer/2763052?hl=en (GA4 does not log/store IP addresses)
+https://support.google.com/analytics/answer/12002752?hl=en (granular location/device controls)
+https://support.google.com/analytics/answer/7667196 (retention and standard aggregated reports)
+https://developers.google.com/analytics/devguides/collection/ga4/reference/events#purchase (net merchandise value; separate shipping/tax)
+https://developers.google.com/analytics/devguides/collection/ga4/reference/config#cookie_update (cookie expiry renewal)
+https://policies.google.com/privacy
+https://policies.google.com/technologies/partner-sites
+
+FINAL PRODUCTION PREPARATION — DECEMBER 11, 2026 (SUPERSEDES EARLIER TEST SNAPSHOTS)
+Scope: owner-confirmed privacy text, matching browser assertions, this report and a complete plain-text policy review copy. No other source changes in this preparation step.
+Exact files changed in this preparation step:
+- client/src/pages/Legal/PrivacyPolicy.jsx
+- client/tests/analytics.spec.cjs
+- docs/analytics/batch3-implementation-report.txt
+- docs/analytics/privacy-policy-review.txt (new complete review copy; JSX remains the website source)
+The earlier final privacy-follow-up inventory above describes that previous step, not extra edits performed now.
+
+FINAL VALIDATION RESULTS
+- All 26 analytics unit tests passed (0 failures).
+- Complete storefront browser suite: all 26 tests passed in 14.0 seconds (15 analytics/policy checks plus 11 existing storefront regressions).
+- Production build passed in 2.23 seconds with REACT_APP_ANALYTICS_ENABLED=false.
+- git diff --check passed.
+- Policy assertions cover the confirmed full address, phone, email mailto link, COD/Bank Transfer, third-party courier disclosure and purchasing-age/browsing distinction; the mobile page fits the viewport.
+- Consent default denial, rejection, acceptance, withdrawal, cross-tab behavior, mobile controls, GA-cookie deletion and essential-session preservation pass. The test Google tag is a recorder, not Google's actual script.
+- Unit tests use the real pure backend price-selection helper for simple and variation discounts. Current zero-shipping checkout and successful COD/bank purchases pass browser tests. Unit fixtures also verify separate shipping/tax, saved net merchandise values, unknown payable differences, invalid fee omission and purchase deduplication. Nonzero shipping is a future-contract fixture, not an implemented production shipping-charge feature. No new coupon/shipping functionality was introduced.
+- Existing authentication, protected routing, session races, independent product loading, hero source selection, image transforms and invoice/PDF tests pass. No backend/security/Lighthouse re-audit was repeated.
+- Existing Login/Register static/dynamic-import build warnings remain. No new dependencies or backend/database changes.
+
+TERMS AND CONDITIONS REVIEW (REPORTED ONLY; NOT EDITED)
+Source: client/src/pages/Legal/TermsConditions.jsx.
+Sections 2, 3 and 5 do not specify a purchasing age. There is no explicit lower-age exception or conflicting numeric threshold, but the Terms omit the confirmed 18+ purchasing rule. Recommend adding an explicit purchasing-eligibility clause before publication, distinguishing purchases from browsing.
+Section 5 still lists Visa/MasterCard/American Express and refers to card information; this conflicts with the confirmed COD/Bank Transfer implementation. Section 14 uses the shorter address without Beligammana. Section 1 treats continued use as acceptance of amended Terms; it should not be read as optional analytics consent (the revised Privacy Policy explicitly separates this). These are reported for owner review, not silently rewritten. No new age/DOB collection or age gate is implemented.
+
+READ-ONLY DEPLOYMENT / ROLLBACK CHECKS
+GitHub remote main: 0e002f093ca0fd8b6688d2dd3f9fe136f8d1b325, matching the stable Batch 2 source. No fetch/merge/push was performed.
+Repository workflow .github/workflows/security.yml (Security regression) runs on push and pull_request, testing/auditing backend/client/admin and building frontends. It contains no deployment job. Other GitHub repository webhooks/external integrations were not inspected; the local workflow is not proof that a push cannot trigger external deployments.
+Vercel project API, read-only:
+- evolexx: root client; GitHub rahmimuaz/Evolexx; production branch main; createDeployments enabled; commandForIgnoringBuildStep null; no deployment hooks listed.
+- evolexx-admin: root admin; same repository/main branch; createDeployments enabled; commandForIgnoringBuildStep null; no deployment hooks listed.
+Both projects have automatic custom-domain assignment. No trigger settings were altered. Do not assume frontend path separation alone prevents an admin deployment. Railway auto-deploy/watch-path settings were not rechecked in this task.
+Stable rollback candidate verified through Vercel inspect:
+- Deployment: dpl_2JQ45M7fjpHb4qa2FSS435h2oLPc
+- URL: https://evolexx-bgt26hw8j-rahmi-muazs-projects.vercel.app
+- Target: production; status: Ready
+- Currently aliased to both https://evolexx.lk and https://www.evolexx.lk.
+This currently active pre-Batch-3 deployment is available to retain as the rollback target for the proposed release. No promotion/rollback was executed. Recheck availability immediately before release; future retention/deletion can change it.
+
+SINGLE-DEPLOYMENT RELEASE CHECKLIST (ALL PRODUCTION ACTIONS STILL BLOCKED)
+1. Owner completes applicable Data Processing Terms review and User Data Collection Acknowledgement, reviews the Terms discrepancies and approves the final policy/consent behavior.
+2. Obtain explicit approval for the exact Batch 3 source, Git synchronization plan, storefront-only production environment changes and production deployment/analytics activation. Until then keep REACT_APP_ANALYTICS_ENABLED=false; do not push or deploy.
+3. Recheck main/deployment state and verify Railway auto-deploy rules plus GitHub/Vercel triggers. Agree a controlled method to prevent unintended admin/backend deployment and duplicate storefront builds before any push. Any temporary trigger adjustment needs approval; restore it afterward. Do not bypass signature/authentication protections.
+4. Stage only approved Batch 3 files, excluding the separate existing Batch 2 reports and all secrets/build/test artifacts. Preserve a record of the Ready rollback deployment above. Do not include unrelated Terms changes unless separately approved.
+5. Once all gates are met, configure G-N5KYTFYYG9 and the enable flag only for storefront production, leave previews disabled, and produce ONE final storefront production deployment containing the policy and consent-gated integration together. Batch 3 does not require an admin or Railway deployment. Consent must still be granted by each visitor before any GA request.
+6. In an approved consenting test session, verify actual Google-tag request payloads, cookie creation/expiry/refresh, consent withdrawal, sanitized SPA views and Realtime ingestion. Verify denied-consent silence and normal shopping/sign-in without creating fake production orders. Review errors and avoid sending customer information to GA.
+7. If a critical regression appears, restore the retained stable storefront deployment under the release's rollback authorization. A build-time flag change alone is not an instant disable switch. Recheck aliases and reload behavior; Google-side historical data is not erased by rollback.
+
+OUTSTANDING LIMITS
+Google's terms/acknowledgement and final release approvals are pending. Internal traffic filtering remains Testing, not active exclusion. Live vendor-cookie behavior/ingestion are unverified. The age policy is stated, not enforced through identity/age verification. Terms alignment remains a reported gap. Secondary encrypted backup copy and previously deferred credential rotations remain pending. Production analytics was not activated; no environment, DNS, hosting plan, database, deployment or GitHub write occurred.
+
+FINAL TERMS READINESS UPDATE
+The later Terms corrections supersede the earlier reported Terms gaps: 18+ purchasing, separate optional analytics consent, COD/Bank Transfer only and full address are now implemented in TermsConditions.jsx. RefundPolicy.jsx and Contact.jsx contain additional reported discrepancies and remain unchanged pending owner decisions. See batch3-release-readiness.txt for the precise findings, verified Railway backend-only watch paths, stable rollback check and proposed storefront-only CLI commands.
+This step passed 6 targeted browser regressions and the disabled-analytics production build. Previous full-suite/unit results remain as recorded. No push/deployment/activation occurred. The authoritative full release-change manifest is batch3-release-files.txt; it includes the Terms correction and this step's readiness documentation.
+
+DECEMBER 12 — REMAINING REFUND/CONTACT CORRECTIONS
+Refund and Contact discrepancies reported in the preceding entries are now corrected locally: confirmed contact/address only, no card refunds or unsupported fixed payout/RAN promises, and an honest email/phone fallback instead of the non-sending contact form. Refund payout procedures/timing still require owner confirmation. No backend code changed; the secure Resend endpoint design is proposed only in batch3-release-readiness.txt. Two new browser checks and the disabled-analytics production build passed. Previous implementation, trigger and rollout work was not repeated. Release manifest now includes RefundPolicy.jsx and Contact.jsx. Google terms/acknowledgement remain pending; no push/deployment/activation occurred.
+
+FINAL OWNER REFUND CONFIRMATION — DECEMBER 12, 2026
+RefundPolicy.jsx now reflects the approved COD bank-transfer payout, verified original-payer bank account for Bank Transfer refunds, order/proof/inspection verification, and 7–10 working-day target after approval subject to applicable consumer protection requirements. Secure collection of necessary bank details is stated; no backend or collection form is added. Earlier pending refund-procedure decisions are resolved. Resend contact form implementation is deferred; direct email/phone links remain functional. Only the relevant refund regression and production build are repeated in this step; see the release readiness report for results and remaining Google acknowledgements/release approvals.
+
+OPTION B RELEASE DECISION
+The owner selected a storefront-only release with analytics explicitly disabled. Keep REACT_APP_ANALYTICS_ENABLED=false in the deployment build override. Google acknowledgements and activation approval remain pending for later activation. All completed source changes remain included in the existing 32-file manifest. No push, deployment, promotion or production environment change is authorized in this preparation step. See the latest Option B section of batch3-release-readiness.txt; earlier activation instructions are superseded.

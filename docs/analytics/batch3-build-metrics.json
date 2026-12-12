@@ -1,0 +1,24 @@
+{
+  "baseline_commit": "0e002f093ca0fd8b6688d2dd3f9fe136f8d1b325",
+  "before": {
+    "js": {
+      "raw_bytes": 329252,
+      "gzip_bytes": 110062
+    },
+    "css": {
+      "raw_bytes": 69900,
+      "gzip_bytes": 13493
+    }
+  },
+  "after_enabled": {
+    "js": {
+      "raw_bytes": 340557,
+      "gzip_bytes": 114321
+    },
+    "css": {
+      "raw_bytes": 70935,
+      "gzip_bytes": 13729
+    }
+  },
+  "scope": "Local production builds; initial JS/CSS only. Google vendor code excluded."
+}

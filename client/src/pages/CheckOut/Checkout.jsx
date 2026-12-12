@@ -1,3 +1,5 @@
+import { analytics, cartAnalyticsItems } from '../../analytics';
+import { useAnalyticsView } from '../../analytics/useAnalyticsView';
 import React, { useState, useEffect, useRef } from 'react';
 import { useCart } from '../../context/CartContext';
 import { useUser } from '../../context/UserContext';
@@ -35,6 +37,7 @@ const Checkout = () => {
   const { cartItems, clearCart } = useCart();
   const { user } = useUser();
   const navigate = useNavigate();
+  useAnalyticsView('begin_checkout', user ? cartAnalyticsItems(cartItems) : []);
 
   const [formData, setFormData] = useState({
     fullName: user?.name || '',
@@ -158,6 +161,8 @@ const Checkout = () => {
       navigate('/cart');
       return;
     }
+    analytics.event('add_shipping_info', { items: cartAnalyticsItems(cartItems) }, true);
+    analytics.event('add_payment_info', { items: cartAnalyticsItems(cartItems), payment_type: formData.paymentMethod }, true);
     if (formData.paymentMethod === 'bank_transfer') {
       setShowBankTransferModal(true);
       return;
@@ -213,12 +218,13 @@ const Checkout = () => {
         orderItems
       };
 
-      const { data } = await axios.post(
+      const { data, status } = await axios.post(
         `${API_BASE_URL}/api/orders`,
         orderData,
         config
       );
 
+      analytics.purchase(data, status);
       await clearCart();
       toast.success('Order placed successfully!');
       navigate(`/order/${data._id}`);

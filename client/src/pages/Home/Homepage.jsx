@@ -1,3 +1,5 @@
+import { analytics, itemFromProduct } from '../../analytics';
+import { useAnalyticsView } from '../../analytics/useAnalyticsView';
 import React, { useEffect, useState, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import './Homepage.css';
@@ -337,6 +339,8 @@ const Homepage = () => {
   const indexOfFirstProduct = indexOfLastProduct - productsPerPage;
   const currentProducts = sortedProducts.slice(indexOfFirstProduct, indexOfLastProduct);
   const totalPages = Math.ceil(sortedProducts.length / productsPerPage);
+  useAnalyticsView('view_item_list', currentProducts.map(p => itemFromProduct(p)), 'catalog');
+  useAnalyticsView('view_item_list', newArrivals.slice(0, 7).map(p => itemFromProduct(p)), 'new_arrivals');
 
   const handlePageChange = (pageNumber) => {
     if (pageNumber >= 1 && pageNumber <= totalPages && pageNumber !== currentPage) {
@@ -490,7 +494,7 @@ const Homepage = () => {
                       zIndex: 10 - Math.abs(position)
                     }}
                   >
-                    <Link to={`/product/${product.slug || product._id}`} className="carousel-card-inner">
+                    <Link to={`/product/${product.slug || product._id}`} className="carousel-card-inner" onClick={() => analytics.event('select_item', { items: [itemFromProduct(product)], item_list_id: 'new_arrivals' })}>
                       <div className="carousel-card-image">
                         <img {...responsiveImage(imageUrl)} alt={product.name} />
                       </div>
@@ -616,7 +620,7 @@ const Homepage = () => {
               const kokoInstallment = kokoTotal / 3;
 
               return (
-                <Link to={`/product/${product.slug || product._id}`} className="product-card" key={product._id}>
+                <Link to={`/product/${product.slug || product._id}`} className="product-card" key={product._id} onClick={() => analytics.event('select_item', { items: [itemFromProduct(product)], item_list_id: 'catalog' })}>
                   <img {...responsiveImage(imageUrl)} alt={product.name} />
                   <div className="product-card-content">
                     <h3 className="product-name">{product.name}</h3>

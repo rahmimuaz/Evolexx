@@ -1,35 +1,15 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { FaMapMarkerAlt, FaPhone, FaEnvelope, FaClock } from 'react-icons/fa';
 import Footer from '../../components/Footer/Footer';
 import './Legal.css';
 
 const Contact = () => {
-  const [formData, setFormData] = useState({
-    name: '',
-    email: '',
-    subject: '',
-    message: ''
-  });
-  const [submitted, setSubmitted] = useState(false);
-
-  const handleChange = (e) => {
-    setFormData({ ...formData, [e.target.name]: e.target.value });
-  };
-
-  const handleSubmit = (e) => {
-    e.preventDefault();
-    // Here you would send the form data to your backend
-    setSubmitted(true);
-    setFormData({ name: '', email: '', subject: '', message: '' });
-    setTimeout(() => setSubmitted(false), 5000);
-  };
-
   return (
     <div className="legal-page">
       <div className="legal-container">
         <div className="legal-header">
           <h1>Contact Us</h1>
-          <p>Have questions? We'd love to hear from you. Send us a message and we'll respond as soon as possible.</p>
+          <p>For questions about products, orders or returns, please email or call EVOLEXX.</p>
         </div>
 
         <div className="contact-grid">
@@ -43,7 +23,7 @@ const Contact = () => {
               </div>
               <div className="contact-details">
                 <h3>Address</h3>
-                <p>433/1, Kandy Road, Mawanella<br />Sri Lanka</p>
+                <p>433/1, Kandy Road, Beligammana, Mawanella, Sri Lanka</p>
               </div>
             </div>
 
@@ -53,8 +33,7 @@ const Contact = () => {
               </div>
               <div className="contact-details">
                 <h3>Phone</h3>
-                <p>+94 76 555 6598</p>
-                <p>+94 75 603 1924</p>
+                <p><a href="tel:+94756031924">+94 75 603 1924</a></p>
               </div>
             </div>
 
@@ -64,8 +43,7 @@ const Contact = () => {
               </div>
               <div className="contact-details">
                 <h3>Email</h3>
-                <p>evolexxlk@gmail.com</p>
-                <p>rahmimuaz10@gmail.com</p>
+                <p><a href="mailto:evolexxlk@gmail.com">evolexxlk@gmail.com</a></p>
               </div>
             </div>
 
@@ -82,73 +60,12 @@ const Contact = () => {
             </div>
           </div>
 
-          {/* Contact Form */}
           <div className="contact-form-wrapper">
-            <h2>Send a Message</h2>
-            
-            {submitted ? (
-              <div className="form-success">
-                <p>✓ Thank you for your message! We'll get back to you soon.</p>
-              </div>
-            ) : (
-              <form className="contact-form" onSubmit={handleSubmit}>
-                <div className="form-group">
-                  <label htmlFor="name">Full Name</label>
-                  <input
-                    type="text"
-                    id="name"
-                    name="name"
-                    value={formData.name}
-                    onChange={handleChange}
-                    placeholder="Your name"
-                    required
-                  />
-                </div>
-
-                <div className="form-group">
-                  <label htmlFor="email">Email Address</label>
-                  <input
-                    type="email"
-                    id="email"
-                    name="email"
-                    value={formData.email}
-                    onChange={handleChange}
-                    placeholder="your@email.com"
-                    required
-                  />
-                </div>
-
-                <div className="form-group">
-                  <label htmlFor="subject">Subject</label>
-                  <input
-                    type="text"
-                    id="subject"
-                    name="subject"
-                    value={formData.subject}
-                    onChange={handleChange}
-                    placeholder="How can we help?"
-                    required
-                  />
-                </div>
-
-                <div className="form-group">
-                  <label htmlFor="message">Message</label>
-                  <textarea
-                    id="message"
-                    name="message"
-                    value={formData.message}
-                    onChange={handleChange}
-                    placeholder="Tell us more about your inquiry..."
-                    rows="5"
-                    required
-                  />
-                </div>
-
-                <button type="submit" className="submit-btn">
-                  Send Message
-                </button>
-              </form>
-            )}
+            <h2>Contact by Email or Phone</h2>
+            <p>Online message submission is currently unavailable. Please use the email or phone links to contact us directly.</p>
+            <p><a href="mailto:evolexxlk@gmail.com">Email EVOLEXX</a></p>
+            <p><a href="tel:+94756031924">Call EVOLEXX</a></p>
+            <p>The email link opens your email app. You still need to write and send your message there; clicking the link does not send a message from this website.</p>
           </div>
         </div>
       </div>

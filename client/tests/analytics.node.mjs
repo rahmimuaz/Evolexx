@@ -1,0 +1,129 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createAnalytics, CONSENT_KEY, itemFromProduct, safeSearch, safePage, safeCampaign } from '../src/analytics/core.mjs';
+const product = { _id: '6975ca688bfcea629f5f52f4', name: 'iPhone 16', category: 'Electronics', details: { brand: 'Apple' }, price: 1000, email: 'secret@example.com', images: ['private'] };
+const item = itemFromProduct(product, 2);
+function fixture(overrides = {}, store = new Map()) {
+  const scripts = []; let reloads = 0;
+  const win = { location: { hostname: 'www.evolexx.lk', protocol: 'https:', pathname: '/', reload: () => reloads++ }, navigator: { webdriver: false }, localStorage: { getItem: k => store.get(k) || null, setItem: (k,v) => store.set(k,v) }, document: { cookie: '', querySelector: () => null, getElementById: () => scripts[0], createElement: () => ({ remove() { this.removed = true; } }), head: { appendChild: s => scripts.push(s) } } };
+  const analytics = createAnalytics({ win, measurementId: 'G-N5KYTFYYG9', production: true, deployment: 'production', enabled: true, ...overrides });
+  return { win, scripts, analytics, store, events: () => (win.dataLayer || []).map(v => Array.from(v)).filter(v => v[0] === 'event'), reloads: () => reloads };
+}
+const order = { _id: '6975ca688bfcea629f5f52f5', orderItems: [{ product, quantity: 2, price: 1000 }], totalPrice: 2000, paymentMethod: 'cod', shippingAddress: { email: 'secret@example.com', fullName: 'Private Name' }, bankTransferProof: 'private-file' };
+test('default, rejection and interactions before consent never initialize Google', () => {
+ const f=fixture(); assert.equal(f.analytics.preference(),null); f.analytics.page(); f.analytics.event('add_to_cart',{items:[item]}); f.analytics.purchase(order,201); f.analytics.consent('denied');
+ assert.equal(f.scripts.length,0); assert.equal(f.win.gtag,undefined); assert.deepEqual(f.events(),[]);
+});
+test('accept initializes once, denied defaults before config, no ads or automatic pageviews',()=>{
+ const f=fixture(); f.analytics.consent('granted'); f.analytics.page(); f.analytics.consent('granted');
+ assert.equal(f.scripts.length,1); assert.equal(f.scripts[0].async,true); assert.equal(f.events().length,1);
+ const commands=f.win.dataLayer.map(x=>Array.from(x)); assert.equal(commands[0][2].analytics_storage,'denied');
+ const config=commands.find(x=>x[0]==='config')[2]; assert.equal(config.send_page_view,false); assert.equal(config.allow_google_signals,false); assert.equal(config.allow_ad_personalization_signals,false);
+});
+test('withdrawal disables tag, deletes GA cookies, unloads vendor code and preserves essential data',()=>{
+ const f=fixture(); f.store.set('userInfo','essential'); f.analytics.consent('granted'); f.win.document.cookie='_ga=one'; f.analytics.consent('denied');
+ assert.equal(f.win['ga-disable-G-N5KYTFYYG9'],true); assert.equal(f.scripts[0].removed,true); assert.equal(f.reloads(),1); assert.match(f.win.document.cookie,/Max-Age=0/); assert.equal(f.store.get('userInfo'),'essential');
+ assert.equal(f.analytics.event('login',{method:'email'}),false);
+});
+test('persisted consent is honored, expires after 180 days, malformed storage fails closed',()=>{
+ const f=fixture(); f.analytics.consent('granted'); const next=fixture({},f.store); next.analytics.page(); assert.equal(next.scripts.length,1);
+ for(const value of ['bad',JSON.stringify({version:1,value:'granted',time:0}),JSON.stringify({version:2,value:'granted',time:Date.now()})]) {const x=fixture();x.store.set(CONSENT_KEY,value);x.analytics.page();assert.equal(x.scripts.length,0);}
+});
+for(const [name,options,change] of [
+ ['development',{production:false}],['preview',{deployment:'preview'}],['activation disabled',{enabled:false}],['missing ID',{measurementId:''}],
+ ['localhost',{},w=>w.location.hostname='localhost'],['preview hostname',{},w=>w.location.hostname='evolexx-preview.vercel.app'],['admin domain',{},w=>w.location.hostname='admin.evolexx.lk'],['admin path',{},w=>w.location.pathname='/admin/login'],['bot',{},w=>w.navigator.webdriver=true],
+]) test(`${name} never loads GA even with saved consent`,()=>{const f=fixture(options);change?.(f.win);f.analytics.consent('granted');assert.equal(f.scripts.length,0);});
+test('both approved hosts work; SPA pageviews dedupe rerenders but count returning navigation',()=>{
+ const f=fixture();f.win.location.hostname='evolexx.lk';f.analytics.consent('granted');f.analytics.page();f.win.location.pathname='/product/private-email@example.com';f.analytics.page();f.analytics.page();f.win.location.pathname='/';f.analytics.page();
+ assert.equal(f.events().length,3);assert.equal(f.events()[1][2].page_location,'https://www.evolexx.lk/product/item');
+ assert.equal(safePage('/invoice/private-token'),'/private');
+});
+test('strict e-commerce schema excludes every unrelated field and calculates LKR amounts',()=>{
+ const f=fixture();f.analytics.consent('granted');
+ for(const name of ['view_item_list','select_item','view_item','add_to_cart','remove_from_cart','view_cart','begin_checkout','add_shipping_info','add_payment_info']) assert.equal(f.analytics.event(name,{ items:[{...item,email:'secret@example.com'}],value:999,currency:'USD',payment_type:'bank_transfer',address:'private',item_list_id:'catalog' }),true);
+ const events=f.events().slice(1); for(const [,name,payload] of events) {assert.equal(payload.currency,'LKR');assert.equal(payload.value,2000);assert.equal(payload.items[0].item_id,product._id);assert.equal(payload.items[0].item_brand,'Apple');assert.ok(!JSON.stringify(payload).includes('secret'));if(name==='add_payment_info')assert.equal(payload.payment_type,'bank_transfer');}
+ assert.equal(f.analytics.event('unknown',{email:'private'}),false);
+});
+test('view payload dedup resets on navigation and does not suppress distinct cart actions',()=>{
+ const f=fixture();f.analytics.consent('granted');for(let i=0;i<2;i++)f.analytics.event('view_item',{items:[item]},true);for(let i=0;i<2;i++)f.analytics.event('add_to_cart',{items:[item]});
+ assert.equal(f.events().filter(x=>x[1]==='view_item').length,1);assert.equal(f.events().filter(x=>x[1]==='add_to_cart').length,2);
+ f.win.location.pathname='/cart';f.analytics.page();f.win.location.pathname='/';f.analytics.page();f.analytics.event('view_item',{items:[item]},true);assert.equal(f.events().filter(x=>x[1]==='view_item').length,2);
+});
+test('search whitelist drops names, addresses, emails, tokens, phone numbers and arbitrary text',()=>{
+ for(const term of ['Rahmi Muaz','secret@example.com','0771234567','433 Kandy Road','Bearer token','iphone secret@example.com','https://private.test','iphone 1234567'])assert.equal(safeSearch(term),undefined);
+ assert.equal(safeSearch('  iPhone 16 Pro  '),'iphone 16 pro');const f=fixture();f.analytics.consent('granted');f.analytics.event('view_search_results',{search_term:'secret@example.com',result_count:0});assert.equal(f.events().at(-1)[2].search_term,undefined);
+});
+test('COD/bank purchases require 201, server price and valid items; persistent order ID dedup',()=>{
+ for(const method of ['cod','bank_transfer']){
+ const f=fixture();f.analytics.consent('granted');const data={...order,paymentMethod:method};assert.equal(f.analytics.purchase(data,500),false);assert.equal(f.analytics.purchase({...data,totalPrice:-1},201),false);assert.equal(f.analytics.purchase(data,201),true);assert.equal(f.analytics.purchase(data,201),false);
+ const next=fixture({},f.store);assert.equal(next.analytics.purchase(data,201),false);const payload=f.events().at(-1)[2];assert.equal(payload.order_stage,'placed');assert.equal(payload.transaction_id,order._id);assert.equal(payload.payment_type,method);assert.ok(!JSON.stringify(payload).includes('Private'));assert.ok(!JSON.stringify(payload).includes('secret'));}
+});
+test('blocked storage, tag errors, malformed data and another tag cannot break the shop',()=>{
+ const f=fixture();f.win.localStorage.setItem=()=>{throw new Error('denied');};assert.equal(f.analytics.consent('granted'),false);assert.equal(f.scripts.length,0);
+ const x=fixture();x.analytics.consent('granted');x.scripts[0].onerror();assert.equal(x.analytics.event('login',{method:'email'}),false);
+ assert.doesNotThrow(()=>x.analytics.purchase(null,201));assert.equal(itemFromProduct({...product,price:-1}),null);
+ const y=fixture();y.win.gtag=()=>{};y.analytics.consent('granted');assert.equal(y.scripts.length,0);
+});
+test('withdrawal remains effective when preference storage starts failing',()=>{
+ const f=fixture();f.analytics.consent('granted');f.win.localStorage.setItem=()=>{throw new Error('quota');};assert.equal(f.analytics.consent('denied'),false);assert.equal(f.win['ga-disable-G-N5KYTFYYG9'],true);assert.equal(f.reloads(),0);assert.equal(f.analytics.event('login',{method:'email'}),false);
+});
+
+test('campaign overrides forward only fixed source/medium enums and drop all free text',()=>{
+ const result=safeCampaign('https://www.evolexx.lk/?utm_source=whatsapp&utm_medium=messaging&utm_campaign=private@example.com&utm_content=0771234567&utm_term=Private+Name&token=secret');
+ assert.equal(result.campaign_source,'whatsapp');assert.equal(result.campaign_medium,'messaging');assert.equal(result.campaign_name,'(not set)');assert.ok(!JSON.stringify(result).includes('private'));
+ assert.equal(safeCampaign('https://www.evolexx.lk/?utm_source=private@example.com').campaign_source,'(not set)');
+});
+
+test('grant after a failed-storage withdrawal restarts the stopped tag safely',()=>{
+ const f=fixture();f.analytics.consent('granted');const save=f.win.localStorage.setItem;f.win.localStorage.setItem=()=>{throw new Error('quota');};f.analytics.consent('denied');f.win.localStorage.setItem=save;assert.equal(f.analytics.consent('granted'),true);assert.equal(f.reloads(),1);
+});
+
+test('purchase value uses checkout-resolved discounted prices, including variations', async () => {
+ const { resolveSelection } = await import('../../backend/utils/productSelection.js');
+ const discounted = { ...product, discountPrice: 800, stock: 10 };
+ const variable = { ...product, _id: '6975ca688bfcea629f5f52f6', hasVariations: true, variations: [{ attributes: { storage: '128GB' }, price: 1500, discountPrice: 1200, stock: 5 }] };
+ const rows = [
+  { product: discounted, quantity: 2, price: resolveSelection(discounted, undefined, 2).price },
+  { product: variable, quantity: 1, price: resolveSelection(variable, { attributes: { storage: '128GB' } }, 1).price },
+ ];
+ const f = fixture(); f.analytics.consent('granted');
+ assert.equal(f.analytics.purchase({ ...order, orderItems: rows, totalPrice: 2800 }, 201), true);
+ const payload = f.events().at(-1)[2]; assert.equal(payload.value, 2800);
+ assert.deepEqual(payload.items.map(i => i.price), [800, 1200]);
+ assert.equal(payload.shipping, undefined); assert.equal(payload.tax, undefined);
+});
+test('explicit shipping and tax are separate from merchandise; payable differences do not drop orders', () => {
+ for (const paymentMethod of ['cod', 'bank_transfer']) {
+  const f = fixture(); f.analytics.consent('granted');
+  assert.equal(f.analytics.purchase({ ...order, paymentMethod, totalPrice: 2300, shippingPrice: 250, taxPrice: 50 }, 201), true);
+  assert.equal(f.events().at(-1)[2].value, 2000);
+  assert.equal(f.events().at(-1)[2].shipping, 250); assert.equal(f.events().at(-1)[2].tax, 50);
+ }
+ const f = fixture(); f.analytics.consent('granted');
+ assert.equal(f.analytics.purchase({ ...order, totalPrice: 2250 }, 201), true);
+ assert.equal(f.events().at(-1)[2].value, 2000); assert.equal(f.events().at(-1)[2].shipping, undefined);
+});
+test('purchase uses saved net prices rather than a changed catalog and omits invalid fee fields', () => {
+ const f=fixture(); f.analytics.consent('granted');
+ const saved={...order, orderItems:[{product:{...product, price:9000, discountPrice:500},quantity:2,price:800}], totalPrice:1600, shippingPrice:'private@example.com', taxPrice:-5};
+ assert.equal(f.analytics.purchase(saved,201),true);const payload=f.events().at(-1)[2];
+ assert.equal(payload.value,1600);assert.equal(payload.items[0].price,800);assert.equal(payload.shipping,undefined);assert.equal(payload.tax,undefined);
+});
+test('cookie config requests fixed 180-day expiry and browsing does not renew stored consent', () => {
+ const f=fixture();f.analytics.consent('granted');
+ const before=f.store.get(CONSENT_KEY);const config=f.win.dataLayer.map(v=>Array.from(v)).find(v=>v[0]==='config')[2];
+ assert.equal(config.cookie_expires,180*86400);assert.equal(config.cookie_update,false);assert.equal(config.cookie_flags,'SameSite=Lax;Secure');
+ f.win.location.pathname='/cart';f.analytics.page();f.analytics.event('view_cart',{items:[item]},true);
+ assert.equal(f.store.get(CONSENT_KEY),before);
+ // A returning page honors the same preference timestamp rather than refreshing it.
+ const next=fixture({},f.store);next.analytics.page();assert.equal(next.store.get(CONSENT_KEY),before);
+});
+test('enabled flag gates consent UI availability independently of hostname checks', () => {
+ assert.equal(fixture().analytics.enabled(), true);
+ assert.equal(fixture({ enabled: false }).analytics.enabled(), false);
+ assert.equal(fixture({ measurementId: '' }).analytics.enabled(), false);
+ assert.equal(fixture({ measurementId: 'invalid-id' }).analytics.enabled(), false);
+ const preview = fixture(); preview.win.location.hostname = 'preview.vercel.app';
+ assert.equal(preview.analytics.enabled(), true);
+ assert.equal(preview.analytics.supported(), false);
+});

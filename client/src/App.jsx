@@ -1,3 +1,4 @@
+import AnalyticsConsent from './analytics/AnalyticsConsent';
 import React, { Suspense, lazy } from 'react';
 import { BrowserRouter as Router, Routes, Route } from 'react-router-dom';
 import { ToastContainer } from 'react-toastify';
@@ -57,6 +58,7 @@ function App() {
   return (
     <Router>
       <ScrollToTop />
+      <AnalyticsConsent />
       <UserProvider>
         <CartProvider>
           <div className="app">

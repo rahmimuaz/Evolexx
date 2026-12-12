@@ -1,0 +1,142 @@
+EVOLEXX — Final Terms and Deployment Readiness
+Reviewed: December 11, 2026, Asia/Colombo
+Status: Local corrections validated. No push, deployment, production variable change or GA4 activation performed. Release remains awaiting owner decisions/approval.
+
+TERMS CORRECTIONS
+client/src/pages/Legal/TermsConditions.jsx now requires purchasers to be at least 18, distinguishes purchasing from browsing, and preserves separate analytics consent. Payment options are COD and Bank Transfer only; bank receipt submission does not prove cleared payment. Removed card brands/card-storage and overbroad payment-security claims. Uses 433/1, Kandy Road, Beligammana, Mawanella, Sri Lanka. Updated date; all other terms/layout remain unchanged.
+
+REMAINING WEBSITE CORRECTIONS — DECEMBER 12, 2026
+RefundPolicy.jsx: removed card refund references, the misleading same-payment-method promise, unsupported COD-to-bank payout assertion, unverified RAN issuance and conflicting fixed refund timelines. COD/Bank Transfer refunds now direct customers to confirm the payout method, required information and estimated timing with the store. No payout mechanism is invented. Full Beligammana address is applied. Existing eligibility/exclusions and other return terms are preserved.
+Contact.jsx: confirmed business email/phone/full address only; removed extra personal email/phone. Replaced the non-functional form with an explicit unavailability notice and mailto/tel links in the existing layout. The email link opens the customer's email app and does not itself send a message. No personal data entry or fake success state remains. Existing business hours are unchanged.
+Privacy/Terms/consent/purchase code were not repeated or changed in this step.
+Owner refund confirmation received December 12: COD refunds by bank transfer; Bank Transfer refunds to the verified original payer bank account; order ID/proof of purchase and product inspection where applicable; 7–10 working-day processing target after approval, subject to applicable consumer protection requirements. Necessary bank details will be requested securely for approved refunds. Existing approved eligibility, exclusions, shipping responsibilities and customer rights are preserved. No RAN promise was added. The backend records refund statuses/amounts; setting refunded does not execute a bank transfer. No bank-detail collection form or automated payout was added.
+
+VALIDATION
+Current Terms step: 6 targeted browser tests passed in 9.0 seconds (Terms/mobile layout, Privacy Policy, consent/navigation/withdrawal, COD purchase/dedup, bank-transfer purchase/dedup, failed/denied-consent checkout). Production build passed in 2.29 seconds with REACT_APP_ANALYTICS_ENABLED=false. git diff --check passed.
+Immediately preceding preparation: all 26 analytics unit tests and all 26 storefront browser regressions passed. Core purchase code has not changed since then; the new Terms regression brings the available full browser suite to 27 tests, but only the relevant 6 were rerun in this step. Existing import warnings remain. No new performance or unrelated security audit.
+
+READ-ONLY TRIGGER CHECKS
+Railway project Evolexx_P, production backend service cf7f98a9-9d41-4527-bf6a-a61d7a06235c:
+- GitHub source rahmimuaz/Evolexx; automatic trigger branch main.
+- Root directory backend; watchPatterns ["/backend/**"].
+- checkSuites=false (not waiting for GitHub CI).
+Batch 3 release manifest has no backend path. With these unchanged watch patterns a frontend/docs-only push should not trigger the backend. Recheck before any eventual push; direct Vercel deployment does not invoke this GitHub trigger.
+Vercel storefront evolexx and evolexx-admin are linked to main, createDeployments enabled, no custom ignore command. A main push can create admin/storefront builds. Do not push as part of the proposed CLI release below. GitHub workflow security.yml runs CI on push/PR; it does not deploy. External GitHub webhooks beyond the verified integrations have not been audited.
+
+ROLLBACK VERIFIED AGAIN
+Deployment dpl_2JQ45M7fjpHb4qa2FSS435h2oLPc remains Ready/production and serves both evolexx.lk and www.evolexx.lk.
+URL: https://evolexx-bgt26hw8j-rahmi-muazs-projects.vercel.app
+Stable source: 0e002f093ca0fd8b6688d2dd3f9fe136f8d1b325.
+Keep it retained and recheck at release time. No rollback/promote command was executed.
+
+PROPOSED RELEASE METHOD
+Use one production-target deployment to the storefront project from a clean export of the approved commit. --skip-domain keeps the stable aliases while the candidate build is inspected; promoting that same candidate moves domains without a second build. The unique deployment hostname is excluded by analytics host checks, so real GA ingestion can only be verified later in an approved canonical-domain session. No Railway/admin deployment and no Git push are required for this release. GitHub synchronization remains a separate approved step: first prevent automatic builds on BOTH Vercel projects for that push, confirm Railway watch patterns still match only backend, push the approved commit, then restore the exact trigger settings. Do not use [skip ci] as a substitute for deployment controls.
+
+APPROVAL GATES
+1. Complete applicable Data Processing Terms review and User Data Collection Acknowledgement.
+2. Refund procedures are owner-confirmed and applied. Owner reviews the final source/manifest before release. The Resend contact form is explicitly deferred; retain the working email/phone links. Contact backend approval is not a blocker for this storefront release.
+3. Explicitly approve commit creation, the storefront-only production deployment, GA4 activation via build overrides, promotion and rollback contingency below. No persistent production variables or trigger changes are part of this proposed CLI release.
+4. Confirm both domain checks, Basic Consent Mode default denial, no customer data in Google requests, and retention/account settings before promotion. Internal traffic filter is still Testing; real vendor cookie expiry/ingestion remain unverified. Preserve previous deferred credential-rotation and secondary encrypted-backup-copy items.
+
+PROPOSED COMMANDS — FOR REVIEW ONLY; NOT EXECUTED
+Run only after all gates and explicit release authorization. Start from repository root. Verify staged files exactly equal the release manifest; stop if another change is present.
+
+  git add --pathspec-from-file=docs/analytics/batch3-release-files.txt
+  git diff --cached --check
+  git diff --cached --stat
+  git diff --cached --name-only
+  git commit -m "Add consent-gated GA4 and align storefront privacy and terms"
+
+Create a clean export without ignored local credentials, node_modules or build artifacts. Use the monorepo root: Vercel's existing storefront Root Directory setting selects client. Do not deploy from a directory with an unrelated project link.
+
+  release_dir=$(mktemp -d /tmp/evolexx-batch3-release.XXXXXX)
+  git archive HEAD | tar -xf - -C "$release_dir"
+  export VERCEL_ORG_ID=team_7sTLVFlQPH1BKSHo1dH79JBG
+  export VERCEL_PROJECT_ID=prj_V7evjcdjrG4Qq8aA8HGhudnsyTJx
+  vercel project inspect evolexx --cwd "$release_dir" --scope rahmi-muazs-projects
+  vercel deploy "$release_dir" --prod --skip-domain --yes \
+    --scope rahmi-muazs-projects \
+    --build-env REACT_APP_GA_MEASUREMENT_ID=G-N5KYTFYYG9 \
+    --build-env REACT_APP_ANALYTICS_ENABLED=false
+
+OPTION B: The command explicitly disables analytics in this build. It still must not run before deployment approval. Google acknowledgements remain prerequisites for a future, separately approved analytics activation. The measurement ID and project/team IDs above are public identifiers, not API secrets. Vercel uses existing server-side production secrets; do not print or copy them into frontend variables.
+Record the returned deployment URL, confirm Ready and storefront project identity, and inspect the candidate. Only after those checks and promotion approval:
+
+  vercel inspect <APPROVED_CANDIDATE_URL> --cwd "$release_dir" --scope rahmi-muazs-projects
+  vercel promote <APPROVED_CANDIDATE_URL> --cwd "$release_dir" --scope rahmi-muazs-projects --yes
+
+Then perform approved non-destructive consent/network/auth/catalog checks on canonical domains. Do not submit fake production orders. If a critical regression occurs and rollback is authorized:
+
+  vercel rollback evolexx-bgt26hw8j-rahmi-muazs-projects.vercel.app \
+    --cwd "$release_dir" --scope rahmi-muazs-projects --yes
+
+No git push, railway up, environment mutation or DNS command is included. Already-open pages require reload to receive rollback code; historical GA data is not erased.
+
+FILES
+Exact complete Batch 3 release-change list: docs/analytics/batch3-release-files.txt.
+The latest step changes RefundPolicy.jsx, Contact.jsx, analytics.spec.cjs, the implementation report, this readiness report and the release manifest. Other Batch 3 files are previously completed work. Footer and all backend files remain unchanged. Separate untracked docs/performance/batch2-production-results.* are excluded, as are all admin/backend changes, secrets and generated test/build files.
+
+REFERENCES
+Railway GitHub autodeploy/watch-path behavior: https://docs.railway.com/deployments/github-autodeploys
+Vercel monorepo project/root targeting: https://vercel.com/docs/monorepos
+Installed Vercel CLI help verified --prod, --skip-domain, --build-env, promote and rollback commands. Proposed production commands have not been executed.
+
+CONTACT FORM PROPOSAL — OWNER-DEFERRED; NOT IMPLEMENTED
+Root cause: the old Contact.jsx handleSubmit only called preventDefault, setSubmitted(true), cleared fields and scheduled a reset. It made no network request. backend/app.js has no contact route. Resend never received these form messages.
+Existing backend/utils/sendEmail.js already initializes Resend from the server-only API key and verified sender. It can deliver a contact notification, but by default swallows delivery failures and returns no acceptance result. Its required:true path throws on failure, using authentication-specific wording. A contact implementation must use a strict, contact-appropriate outcome without changing authentication/order-email behavior. Current helper has no Reply-To/idempotency options. These are feasible narrow additions using the installed Resend SDK; no dependency or new paid service is needed. Messages consume the existing provider quota; available allowance was not queried, and delivery cannot be promised beyond provider limits.
+
+Proposed design, requiring explicit backend approval:
+- POST /api/contact through the existing signed storefront proxy, trusted-Origin guard and global limiter. Accept only JSON with bounded name (100), email (254), subject (120) and message (5000 characters); reject unknown fields/types and header control characters. Use an endpoint body-size limit before parsing, and reuse validation.js and HTML escaping. No attachments, receipt/bank data, arbitrary recipients, CC/BCC, client-supplied HTML or customer auto-replies.
+- Fixed recipient evolexxlk@gmail.com and fixed verified EVOLEXX sender. A validated customer email may be Reply-To, never From/To. Use a fixed subject prefix and escaped content/plain-text alternative. The existing email SDK supports this; the wrapper needs explicit optional parameters and a strict result while preserving old callers.
+- Suggested initial limits, subject to owner approval: 3 submission attempts per hour per signed-proxy IP identity plus a small shared daily endpoint cap (for example 20) to leave provider capacity for authentication/order messages. Reuse the existing MongoRateStore/TTL collection for shared counters; no message database/schema or new index. These counters cause small additional DB writes and per-IP rules can affect shared mobile networks.
+- Add a honeypot, client submit locking and conservative message checks. These deter simple bots, not determined attackers. Do not return fake success for rejected submissions. Do not assume Origin/signatures alone prove a human visitor; they preserve current request protections.
+- Use a validated random submission ID and Resend idempotency key for identical retries (provider deduplication lasts 24 hours). Preserve the ID only while retrying unchanged content; no raw message/PII in analytics, browser persistent storage or logs. Rate-limit retries too. Apply a bounded request timeout and handle quota/provider failures with a generic error; retain draft text in component memory so the customer can retry.
+- Return accepted-for-delivery only after provider acceptance is confirmed. This does not prove inbox delivery. Frontend wording should say the message was accepted for sending, never that a human received/read it. On timeout, say sending could not be confirmed; do not silently discard the draft or claim success. Logs contain only outcome/request identifiers, never message/contact fields or credentials.
+- Focused future tests: invalid/oversize/header injection, escaped email content, fixed recipients, signed proxy/Origin enforcement, per-IP/global limits, honeypot rejection, idempotent retries, disabled/provider-failure paths, acceptance wording and unchanged auth/order-email callers. Mock mail delivery locally; real test emails need explicit approval.
+No new backend code, email send, API route, database write or production setting change was made. If this proposal is later approved, backend implementation/deployment requires its own review and the current storefront-only release plan must be revised accordingly. Current release remains usable with direct email/phone links.
+Official references: https://resend.com/docs/api-reference/emails/send-email and https://resend.com/docs/dashboard/emails/idempotency-keys .
+
+LATEST VALIDATION — NEW CHANGES ONLY
+2 new browser tests passed in 8.3 seconds: confirmed contact details/fallback, no form/submit/false-success/network write, correct mailto/tel links, refund method/address content and removal of unsupported promises. Both mobile pages fit a 390px viewport without horizontal overflow. Production build passed in 1.91 seconds with analytics disabled; git diff --check passed. Earlier analytics and deployment preparation checks were reused, not repeated.
+Data Processing Terms and User Data Collection Acknowledgement remain pending. No Git push/deployment/GA4 activation, production variables/database change or paid service was introduced.
+
+FINAL REFUND CONFIRMATION — DECEMBER 12, 2026
+Latest policy supersedes the earlier provisional refund wording in this report: COD payouts use bank transfer, and Bank Transfer payouts return to the verified original payer bank account. Verification uses order ID, proof of purchase and inspection where applicable. The target is 7–10 working days after approval, subject to applicable consumer protection requirements; it is not an unconditional deadline. Necessary bank details are to be requested securely during approved refund processing. Customer rights, existing eligibility, full address and styling are preserved.
+No backend/payment automation or new bank-detail collection mechanism was implemented. Secure handling of details is an operational requirement for the store. Resend contact form work is deferred by the owner; existing functional mailto/tel links remain unchanged.
+Release manifest refreshed/verified: the existing 32 paths already include RefundPolicy.jsx and its focused regression test; no new release paths are required. Earlier deployment-trigger, rollback and analytics work was reused, not repeated.
+Outstanding release blockers: applicable Google Data Processing Terms and User Data Collection Acknowledgement remain pending, followed by explicit owner deployment/GA4 activation approval. No push, deployment, production variable/database change, GA4 activation or paid service was introduced.
+
+Final refund validation: 1 focused browser regression passed (approved refund methods/verification/timing/rights, preserved eligibility/address, mobile layout and no GA tag). Production build passed in 2.10 seconds with analytics disabled. git diff --check passed. No unrelated test suites or deployment checks were rerun.
+
+OPTION B FINAL RELEASE — DECEMBER 12, 2026 (SUPERSEDES ENABLED-ANALYTICS RELEASE PLAN)
+Owner selected storefront release with REACT_APP_ANALYTICS_ENABLED=false. All completed features and policies remain in source; GA4 loading/sending remains disabled. Google Data Processing Terms and User Data Collection Acknowledgement stay pending for future activation, not blockers to this disabled-analytics release. No contact backend is included.
+Reuse exactly the existing 32-file change manifest. Prepare an isolated export of tracked HEAD plus those 32 working-tree files, excluding Git history, ignored environment files, node_modules, build artifacts and unrelated untracked Batch 2 reports. No commit, push or deployment is required to prepare it. Scan the export for credential filenames and recognizable secret formats without printing values.
+After explicit owner approval only, deploy the prepared export to storefront project prj_V7evjcdjrG4Qq8aA8HGhudnsyTJx with --prod --skip-domain --build-env REACT_APP_ANALYTICS_ENABLED=false. Inspect the candidate; promote only with explicit owner approval. No git push or Railway/admin command, so this path does not trigger their Git deployment integrations. No persistent production variable change is proposed.
+Retain stable rollback deployment dpl_2JQ45M7fjpHb4qa2FSS435h2oLPc (evolexx-bgt26hw8j-rahmi-muazs-projects.vercel.app). It was already verified Ready; this preparation does not alter or delete it. Previous tests and trigger checks are reused without repeating audits/full regressions.
+
+OPTION B PREPARED EXPORT
+Path: /tmp/evolexx-batch3-option-b-dq7a24lo
+225 exported files; exactly 32 manifest changes over tracked HEAD. Credential-file checks and recognizable secret-format scan found no matches. This is a targeted source/export check, not proof against every possible secret format. Git history and real environment files are excluded. git diff --check passed. No build, full regression, remote audit, commit, push, deploy or promotion was repeated.
+
+Exact commands for explicit approval only:
+  release_dir=/tmp/evolexx-batch3-option-b-dq7a24lo
+  export VERCEL_ORG_ID=team_7sTLVFlQPH1BKSHo1dH79JBG
+  export VERCEL_PROJECT_ID=prj_V7evjcdjrG4Qq8aA8HGhudnsyTJx
+  vercel deploy "$release_dir" --prod --skip-domain --yes --scope rahmi-muazs-projects --build-env REACT_APP_ANALYTICS_ENABLED=false
+
+Record the returned candidate URL. Inspect before promotion:
+  vercel inspect <CANDIDATE_URL> --cwd "$release_dir" --scope rahmi-muazs-projects
+
+Only after explicit promotion approval:
+  vercel promote <CANDIDATE_URL> --cwd "$release_dir" --scope rahmi-muazs-projects --yes
+
+The prepared export already contains all 32 reviewed files; earlier git-commit/archive instructions in this report are superseded for Option B. If source changes after this preparation, regenerate the export before release.
+
+DISABLED-ANALYTICS BANNER FIX — DECEMBER 12, 2026
+To avoid showing a misleading Google Analytics consent banner and page-reloading withdrawal control while global analytics is disabled, client/src/analytics/core.mjs now exposes enabled() (true only when REACT_APP_ANALYTICS_ENABLED=true and a valid G- measurement ID is present) and client/src/analytics/AnalyticsConsent.jsx renders null and skips consent listeners/page calls when analytics.enabled() is false. Hostname/preview exclusion behavior remains unchanged when enabled=true.
+Validation after this change:
+- All 27 analytics unit tests passed (npm run test:analytics:unit --prefix client).
+- Disabled-analytics production build passed in 2.33 seconds (REACT_APP_ANALYTICS_ENABLED=false npm run build --prefix client).
+- Complete Playwright suite passed: 30 tests in 18.4 seconds (including auth, performance, analytics, legal/contact regressions and a new disabled-build regression checking /, /cart, /checkout, /login and /contact).
+- git diff --check passed.
+Note: The earlier deployed candidate dpl_HPWxuv8S3PWpkCTCkco1JS6seUu7 predates this UI fix. A refreshed isolated Option B export is required for a replacement candidate deployment under explicit owner approval; no push, deployment, promotion or GA4 activation was executed here.

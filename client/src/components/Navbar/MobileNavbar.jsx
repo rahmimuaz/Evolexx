@@ -1,3 +1,4 @@
+import { analytics, itemFromProduct } from '../../analytics';
 import React, { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import './MobileNavbar.css';
@@ -103,6 +104,10 @@ const MobileNavbar = () => {
         .then((res) => res.json())
         .then((data) => {
           setSearchResults(Array.isArray(data) ? data : []);
+          if (Array.isArray(data)) {
+            analytics.event('view_search_results', { search_term: searchQuery, result_count: data.length });
+            analytics.event('view_item_list', { items: data.map(p => itemFromProduct(p)), item_list_id: 'search' }, true);
+          }
           setSearchError(null);
         })
         .catch(() => setSearchError('Error fetching results'))
@@ -157,7 +162,7 @@ const MobileNavbar = () => {
                 <div
                   className="mnav-suggestion-item"
                   key={product._id}
-                  onClick={() => handleSearchSelect(product.slug || product._id)}
+                  onClick={() => { analytics.event('select_item', { items: [itemFromProduct(product)], item_list_id: 'search' }); handleSearchSelect(product.slug || product._id); }}
                 >
                   <img
                     src={product.images?.[0]}

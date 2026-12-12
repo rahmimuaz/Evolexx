@@ -1,3 +1,5 @@
+import { analytics, itemFromProduct } from '../../analytics';
+import { useAnalyticsView } from '../../analytics/useAnalyticsView';
 // ProductDetail.jsx - Redesigned modern product page
 import React, { useState, useEffect } from 'react';
 import axios from '../../utils/api.js';
@@ -17,6 +19,8 @@ const ProductDetail = () => {
   const { slug, id } = useParams();
   const navigate = useNavigate();
   const [product, setProduct] = useState(null);
+  const [analyticsProductRoute, setAnalyticsProductRoute] = useState(null);
+  const [analyticsRelatedProduct, setAnalyticsRelatedProduct] = useState(null);
   const [productId, setProductId] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -33,6 +37,9 @@ const ProductDetail = () => {
   const [activeTab, setActiveTab] = useState('DESCRIPTION');
   const [wishlist, setWishlist] = useState(false);
   const [relatedProducts, setRelatedProducts] = useState([]);
+  const analyticsProductReady = !loading && !error && analyticsProductRoute === (slug || id);
+  useAnalyticsView('view_item', analyticsProductReady ? [itemFromProduct(product)] : []);
+  useAnalyticsView('view_item_list', analyticsProductReady && analyticsRelatedProduct === product?._id ? relatedProducts.map(p => itemFromProduct(p)) : [], 'related');
   const [openAccordion, setOpenAccordion] = useState(null); // Track which accordion is open
   const [hasPurchasedProduct, setHasPurchasedProduct] = useState(false);
   const [checkingPurchase, setCheckingPurchase] = useState(false);
@@ -85,6 +92,7 @@ const ProductDetail = () => {
         if (controller.signal.aborted) return;
         if (response?.data) {
           setProduct(response.data);
+          setAnalyticsProductRoute(identifier);
           setProductId(response.data._id);
           if (response.data.images && response.data.images.length > 0) {
             setMainImage(response.data.images[0]);
@@ -109,7 +117,7 @@ const ProductDetail = () => {
     const controller = new AbortController();
     if (product?.category) {
       axios.get(`${API_BASE_URL}/api/products/category/${encodeURIComponent(product.category)}`, { signal: controller.signal })
-        .then(({ data }) => { if (active) setRelatedProducts(data.filter(p => p._id !== product._id).slice(0, 5)); })
+        .then(({ data }) => { if (active) { setRelatedProducts(data.filter(p => p._id !== product._id).slice(0, 5)); setAnalyticsRelatedProduct(product._id); } })
         .catch(() => { if (active) setRelatedProducts([]); });
     }
     return () => { active = false; controller.abort(); };
@@ -1982,6 +1990,7 @@ const ProductDetail = () => {
                 key={rp._id} 
                 className="pd-related-card"
                 onClick={() => {
+                  analytics.event('select_item', { items: [itemFromProduct(rp)], item_list_id: 'related' });
                   // Scroll to top immediately when clicking related product
                   window.scrollTo({ top: 0, behavior: 'auto' });
                 }}

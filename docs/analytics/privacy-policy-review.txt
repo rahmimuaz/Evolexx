@@ -1,0 +1,123 @@
+EVOLEXX — Privacy Policy
+Last updated: December 11, 2026
+Complete local review copy; not deployed.
+
+1. Introduction
+
+EVOLEXX ("we", "our" or "us") uses information to operate this online store, manage customer accounts and fulfil orders. This policy explains what information the website handles, why it is used and how you can contact us about it.
+
+Optional analytics requires your separate consent. Using the website, creating an account or placing an order does not by itself grant analytics consent.
+
+2. Information We Collect
+
+Account, Order and Payment Information
+
+- Your name, email address and account information when you register or sign in.
+
+- Your delivery name, address, telephone number, ordered products, quantities, prices and order status when you shop with us.
+
+- For email/password accounts, your password is processed to authenticate you and stored as a salted bcrypt hash, not as a plaintext password.
+
+- If you choose Google sign-in, we use the verified name, email address and Google account identifier supplied for authentication. We do not receive your Google password.
+
+- We currently offer Cash on Delivery (COD) and Bank Transfer. We record the selected payment method, order amount and payment status. For bank transfer, we also receive the image or PDF receipt you upload and link it to your account and order. A receipt may contain a transaction reference, bank or account information, amount and date, depending on what you upload. Please avoid including unrelated information.
+
+- Information you choose to provide when contacting us about an order or support request.
+
+The current website checkout does not collect credit card numbers or card security codes.
+
+Technical Information
+
+Our website and service providers process technical information, such as IP addresses, request information and browser information, to deliver the website, maintain sessions and protect against misuse. Optional analytics is described separately below.
+
+3. How We Use Your Information
+
+- Create and authenticate accounts, verify email access and maintain your cart.
+
+- Process orders, review bank-transfer receipts and arrange delivery.
+
+- Send verification codes, order confirmations and order-status messages.
+
+- Respond to customer enquiries and resolve payment or delivery issues.
+
+- Operate and secure the website and meet applicable legal obligations.
+
+- Understand website and shopping activity through optional analytics, only with your consent.
+
+4. Service Providers and Information Sharing
+
+We use the following services for the purposes described here:
+
+- Vercel and Railway: website and application hosting, including processing requests needed to use the store.
+
+- MongoDB Atlas: database hosting for account, cart, order and related application records.
+
+- Cloudinary: storage and delivery of product images and videos, and storage of uploaded bank-transfer receipts.
+
+- Google: optional Google sign-in, website fonts, and consent-gated Google Analytics as described below. Google sign-in and font delivery are separate from optional analytics.
+
+- Resend: delivery of verification codes and transactional messages, which may include your email address and relevant order details.
+
+- Third-party courier services: we use third-party couriers to fulfil orders. We may share necessary recipient information, including the delivery name, address and telephone number, together with necessary order and COD details, with courier providers to arrange and complete delivery. Contact us for the courier used for your order.
+
+- WhatsApp (Meta): if you choose a WhatsApp contact link, you leave the website to use WhatsApp. Information you send there is also handled under WhatsApp's terms and privacy policy.
+
+Information may also be disclosed where required by applicable law or necessary to respond to a lawful request.
+
+Some providers may process or store information outside Sri Lanka. Their handling of information is also described in their own terms and privacy policies. Please contact us if you have questions about these services or international processing.
+
+5. Cookies and Optional Analytics
+
+Essential cookies and browser storage support sign-in, your cart and your cookie preferences. Optional Google Analytics 4 (GA4) loads only after you accept analytics cookies. Rejecting analytics does not prevent shopping.
+
+With consent, analytics uses pseudonymous browser identifiers, sanitized page information, shopping events, limited device/browser categories and approximate country/region information where available. Page details are generalized and private URL information is removed. We do not send customer names, email addresses, telephone numbers, delivery addresses, passwords, authentication tokens, bank details or receipt files to GA4. Search terms and campaign values are omitted unless they match a limited approved set.
+
+Enhanced Measurement, Google Signals, user-provided data collection and advertising personalization are disabled. Granular location and device data collection is also disabled, so analytics is not configured to collect city-level location or detailed device attributes. All optional account data-sharing settings are off.
+
+Google processes IP addresses when analytics requests are received, including to derive approximate location. According to Google's documentation on GA4 IP handling (https://support.google.com/analytics/answer/2763052?hl=en), GA4 does not log or store IP addresses. This describes GA4; it does not mean our hosting or security services never process IP addresses.
+
+Use Cookie settings at the bottom of any page to accept, reject or withdraw analytics consent. Your browser preference is valid for 180 days from your most recent choice; ordinary browsing does not renew that period. We configure GA4 cookies with a 180-day lifetime and automatic expiry renewal on page loads disabled. Browser restrictions or clearing your cookies may shorten their lifetime. Browser preferences and cookies are separate from Google's data-retention settings below.
+
+Withdrawal disables analytics, removes this site's GA4 cookies and reloads the page to stop the tag; unsaved form entries may be lost. It does not erase information already received by Google. Consent and order-event deduplication are stored in this browser. Purchase analytics records the merchandise value of orders placed, rather than confirmed payment or delivered revenue; delivery charges are reported separately where available.
+
+Google may process analytics information outside Sri Lanka. Read Google's privacy policy (https://policies.google.com/privacy) and how Google uses information from sites and apps that use its services (https://policies.google.com/technologies/partner-sites).
+
+6. Data Security
+
+The website uses HTTPS, password hashing, sign-in verification and access checks for private account and order information. New payment-receipt uploads use restricted access. These measures reduce risk, but no website, transmission method or storage system can be guaranteed completely secure.
+
+7. Your Privacy Requests
+
+You can contact us to request access to, correction of or deletion of personal information we hold about you, or to raise a concern about its use. We may need to verify your identity before acting on a request. We consider requests according to applicable law and any legitimate need to retain information for outstanding orders, disputes or legal obligations.
+
+You can withdraw optional analytics consent at any time through Cookie settings without losing access to essential shopping functions. Contact evolexxlk@gmail.com for other privacy requests.
+
+8. Data Retention
+
+We retain account, order, delivery, payment-receipt and support information for as long as needed to operate accounts, fulfil orders, resolve queries or disputes, maintain necessary business records and meet applicable legal obligations. The appropriate period depends on the information and its purpose.
+
+GA4 event data and user data retention are each configured to two months. Resetting retention on new activity is disabled. Google applies deletion through its retention processes. These settings do not affect standard aggregated reports, which may remain available beyond two months, as explained in Google's data-retention documentation (https://support.google.com/analytics/answer/7667196).
+
+The two-month Google-side retention settings are distinct from the 180-day validity of your browser consent preference and the configured GA4 cookie lifetime. Withdrawing consent stops future analytics collection; requests about previously collected information can be sent to us.
+
+9. Purchasing Eligibility and Children's Privacy
+
+You must be at least 18 years old to purchase from EVOLEXX. This purchasing requirement is separate from general website browsing; it does not mean that everyone who visits the website is an adult or that we do not process any information relating to children. Optional analytics still requires separate consent.
+
+If you are a parent or guardian and believe a child has provided personal information to this store, please contact us. We will review the circumstances and consider appropriate steps, including deletion where appropriate and consistent with applicable obligations.
+
+10. Changes to This Policy
+
+We may update this policy to reflect changes to the website or how information is handled. Updates will appear on this page with a revised date. Continued website use does not grant optional analytics consent or replace your separate analytics choice.
+
+11. Contact Us
+
+For privacy questions or requests, please contact EVOLEXX:
+
+- Business name: EVOLEXX
+
+- Address: 433/1, Kandy Road, Beligammana, Mawanella, Sri Lanka
+
+- Email: evolexxlk@gmail.com (mailto:evolexxlk@gmail.com)
+
+- Phone: +94 75 603 1924

@@ -1,3 +1,4 @@
+import { analytics, itemFromProduct, cartAnalyticsItems } from '../analytics';
 import React, { createContext, useState, useContext, useEffect } from 'react';
 import axios from '../utils/api.js';
 import { toast } from 'react-toastify';
@@ -74,6 +75,7 @@ export const CartProvider = ({ children }) => {
         config
       );
       setCartItems(data);
+      analytics.event('add_to_cart', { items: [itemFromProduct(product, quantity, product.selectedVariation?.discountPrice ?? product.selectedVariation?.price)] });
       
       // Build variation description for toast message
       let variationDesc = '';
@@ -103,6 +105,7 @@ export const CartProvider = ({ children }) => {
       };
       const { data } = await axios.delete(`${API_BASE_URL}/api/users/cart/${cartItemId}`, config);
       setCartItems(data);
+      analytics.event('remove_from_cart', { items: cartAnalyticsItems(cartItems.filter(item => item._id === cartItemId)) });
       toast.success('Item removed from cart.');
     } catch (error) {
       toast.error(error.response?.data?.message || 'Failed to remove item from cart.');
@@ -133,6 +136,9 @@ export const CartProvider = ({ children }) => {
         config
       );
       setCartItems(data);
+      const previous = cartItems.find(item => item._id === cartItemId);
+      const difference = newQuantity - (previous?.quantity || 0);
+      if (previous && difference) analytics.event(difference > 0 ? 'add_to_cart' : 'remove_from_cart', { items: cartAnalyticsItems([{ ...previous, quantity: Math.abs(difference) }]) });
       toast.success('Cart quantity updated.');
     } catch (error) {
       toast.error(error.response?.data?.message || 'Failed to update quantity.');

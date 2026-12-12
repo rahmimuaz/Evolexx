@@ -1,3 +1,5 @@
+import { analytics, itemFromProduct } from '../../analytics';
+import { useAnalyticsView } from '../../analytics/useAnalyticsView';
 // CategoryPage.jsx - SEO-friendly slug-based category page
 import React, { useEffect, useState, useRef } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
@@ -26,6 +28,7 @@ const CategoryPage = () => {
   const navigate = useNavigate();
   
   const [products, setProducts] = useState([]);
+  const [analyticsCategory, setAnalyticsCategory] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [currentPage, setCurrentPage] = useState(1);
@@ -60,6 +63,7 @@ const CategoryPage = () => {
         if (!res.ok) throw new Error('Failed to fetch products');
         const data = await res.json();
         setProducts(data);
+        setAnalyticsCategory(categoryName);
         if (data.length > 0) {
           // Use discountPrice if available, otherwise use regular price for price range
           const prices = data.map(p => p.discountPrice || p.price || 0);
@@ -118,6 +122,7 @@ const CategoryPage = () => {
   const indexOfLastProduct = currentPage * PRODUCTS_PER_PAGE;
   const indexOfFirstProduct = indexOfLastProduct - PRODUCTS_PER_PAGE;
   const currentProducts = sortedProducts.slice(indexOfFirstProduct, indexOfLastProduct);
+  useAnalyticsView('view_item_list', loading || error || analyticsCategory !== categoryName ? [] : currentProducts.map(p => itemFromProduct(p)), 'category');
 
   const handlePageChange = (pageNumber) => {
     if (pageNumber >= 1 && pageNumber <= totalPages && pageNumber !== currentPage) {
@@ -257,7 +262,7 @@ const CategoryPage = () => {
                 const avgRating = getAverageRating(product.reviews);
                 
             return (
-              <Link to={`/product/${product.slug || product._id}`} className="product-card" key={product._id}>
+              <Link to={`/product/${product.slug || product._id}`} onClick={() => analytics.event('select_item', { items: [itemFromProduct(product)], item_list_id: 'category' })} className="product-card" key={product._id}>
                 <img {...responsiveImage(imageUrl, { priority: index === 0 })} alt={product.name} />
                 <div className="product-card-content">
                   <h3 className="product-name">{product.name}</h3>

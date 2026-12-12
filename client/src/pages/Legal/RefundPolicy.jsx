@@ -8,7 +8,7 @@ const RefundPolicy = () => {
       <div className="legal-container">
         <div className="legal-header">
           <h1>Refund Policy</h1>
-          <p className="last-updated">Last updated: January 2025</p>
+          <p className="last-updated">Last updated: December 12, 2026</p>
         </div>
 
         <div className="legal-content">
@@ -49,14 +49,12 @@ const RefundPolicy = () => {
             <h3>Step 1: Initiate Return</h3>
             <p>
               Contact our customer service team at <strong>evolexxlk@gmail.com</strong> or call 
-              <strong> +94 75 603 1924</strong> to initiate your return. Please provide your order number 
-              and reason for return.
+              <strong> +94 75 603 1924</strong> to initiate your return. Please provide your order ID, proof of purchase and reason for return.
             </p>
 
             <h3>Step 2: Return Authorization</h3>
             <p>
-              Once your return request is approved, you will receive a Return Authorization Number (RAN) 
-              and instructions on how to return the item.
+              Please contact us to confirm whether your return is approved and obtain return instructions before sending an item back.
             </p>
 
             <h3>Step 3: Ship the Item</h3>
@@ -67,19 +65,19 @@ const RefundPolicy = () => {
 
             <h3>Step 4: Refund Processing</h3>
             <p>
-              Once we receive and inspect your return, we will notify you of the approval or rejection 
-              of your refund. If approved, your refund will be processed within <strong>7-10 business days</strong>.
+              We verify your order ID and proof of purchase and inspect the product where applicable before notifying you of the approval or rejection of your refund. Our refund processing target is <strong>7–10 working days after approval</strong>, subject to applicable consumer protection requirements.
             </p>
           </section>
 
           <section className="legal-section">
             <h2>5. Refund Methods</h2>
-            <p>Refunds will be issued using the same payment method used for the original purchase:</p>
+            <p>Our checkout supports Cash on Delivery (COD) and Bank Transfer. Approved refunds are processed as follows:</p>
             <ul>
-              <li><strong>Credit/Debit Card:</strong> Refund credited within 7-10 business days</li>
-              <li><strong>Bank Transfer:</strong> Refund processed within 5-7 business days</li>
-              <li><strong>Cash on Delivery:</strong> Refund via bank transfer (bank details required)</li>
+              <li><strong>Cash on Delivery (COD):</strong> Refunds are made by bank transfer.</li>
+              <li><strong>Bank Transfer:</strong> Refunds are made to the verified original payer's bank account.</li>
             </ul>
+            <p>When processing an approved refund, we will securely request only the bank details necessary to complete it. Contact us using the business details below for instructions on providing those details securely. Do not provide banking passwords, PINs or one-time verification codes.</p>
+            <p>Nothing in this policy limits your rights under applicable consumer protection requirements.</p>
           </section>
 
           <section className="legal-section">
@@ -124,7 +122,7 @@ const RefundPolicy = () => {
             <ul className="contact-list">
               <li><strong>Email:</strong> evolexxlk@gmail.com</li>
               <li><strong>Phone:</strong> +94 75 603 1924</li>
-              <li><strong>Address:</strong> 433/1, Kandy Road, Mawanella, Sri Lanka</li>
+              <li><strong>Address:</strong> 433/1, Kandy Road, Beligammana, Mawanella, Sri Lanka</li>
             </ul>
           </section>
         </div>

@@ -8,7 +8,7 @@ const TermsConditions = () => {
       <div className="legal-container">
         <div className="legal-header">
           <h1>Terms & Conditions</h1>
-          <p className="last-updated">Last updated: January 2025</p>
+          <p className="last-updated">Last updated: December 11, 2026</p>
         </div>
 
         <div className="legal-content">
@@ -38,7 +38,8 @@ const TermsConditions = () => {
           </section>
 
           <section className="legal-section">
-            <h2>3. Account Registration</h2>
+            <h2>3. Account Registration and Purchasing Eligibility</h2>
+            <p>You must be at least 18 years old to purchase from EVOLEXX. This purchasing requirement is separate from general website browsing. Optional analytics requires separate consent, as explained in our <a href="/privacy-policy">Privacy Policy</a>.</p>
             <p>To make purchases, you may need to create an account. You agree to:</p>
             <ul>
               <li>Provide accurate and complete information during registration</li>
@@ -86,15 +87,13 @@ const TermsConditions = () => {
             <h3>Payment Methods</h3>
             <p>We accept the following payment methods:</p>
             <ul>
-              <li>Credit and Debit Cards (Visa, MasterCard, American Express)</li>
-              <li>Bank Transfer</li>
-              <li>Cash on Delivery (for eligible areas)</li>
+              <li><strong>Cash on Delivery (COD):</strong> Pay the amount due when your order is delivered.</li>
+              <li><strong>Bank Transfer:</strong> Transfer the amount due using the bank details shown at checkout and upload an image or PDF of your transfer receipt. Payment remains subject to verification.</li>
             </ul>
 
             <h3>Payment Security</h3>
             <p>
-              All payment transactions are processed through secure, encrypted connections. We do not store 
-              your complete credit card information on our servers.
+              Checkout and receipt uploads use HTTPS. Access to uploaded payment receipts is restricted. Uploading a receipt or receiving an order confirmation does not by itself confirm that a bank transfer has cleared.
             </p>
           </section>
 
@@ -193,7 +192,7 @@ const TermsConditions = () => {
             <ul className="contact-list">
               <li><strong>Email:</strong> evolexxlk@gmail.com</li>
               <li><strong>Phone:</strong> +94 75 603 1924</li>
-              <li><strong>Address:</strong> 433/1, Kandy Road, Mawanella, Sri Lanka</li>
+              <li><strong>Address:</strong> 433/1, Kandy Road, Beligammana, Mawanella, Sri Lanka</li>
             </ul>
           </section>
         </div>
