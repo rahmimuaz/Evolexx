@@ -5,6 +5,7 @@ import axios from '../../utils/api';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { 
   faChartBar, 
+  faChartLine,
   faBox, 
   faBoxesStacked,
   faUndo,
@@ -123,11 +124,21 @@ const Sidebar = ({ children }) => {
         <nav className="sidebar-nav">
           <NavLink
             to="/"
+            end
             className={({ isActive }) => `sidebar-link ${isActive ? 'active' : ''}`}
             title="Dashboard"
           >
             <span className="sidebar-icon"><FontAwesomeIcon icon={faChartBar} /></span>
             {isSidebarOpen && <span className="sidebar-text">Dashboard</span>}
+          </NavLink>
+
+          <NavLink
+            to="/admin/analytics"
+            className={({ isActive }) => `sidebar-link ${isActive ? 'active' : ''}`}
+            title="Google Analytics"
+          >
+            <span className="sidebar-icon"><FontAwesomeIcon icon={faChartLine} /></span>
+            {isSidebarOpen && <span className="sidebar-text">Google Analytics</span>}
           </NavLink>
 
           {/* Inventory Section */}

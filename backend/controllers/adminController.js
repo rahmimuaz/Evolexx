@@ -1,7 +1,7 @@
 // controllers/adminController.js
 import { issueSession } from '../services/sessions.js';
 import { sendChallenge, verifyChallenge } from '../services/challenges.js';
-import { getAdminAnalyticsOverview } from '../services/adminAnalytics.js';
+import { getAdminAnalyticsOverview, getGa4FullDashboard } from '../services/adminAnalytics.js';
 import { email as validateEmail, password as validatePassword, text, loginPassword } from '../utils/validation.js';
 import Admin from '../models/Admin.js';
 
@@ -167,6 +167,19 @@ export const getAdminAnalytics = async (req, res) => {
   } catch (error) {
     res.status(error.statusCode || 500).json({
       message: error.statusCode ? error.message : 'Unable to load analytics overview.',
+    });
+  }
+};
+
+export const getAdminGa4Dashboard = async (req, res) => {
+  try {
+    const data = await getGa4FullDashboard(req.query.range || '30d', {
+      skipCache: req.query.refresh === '1',
+    });
+    res.status(200).json(data);
+  } catch (error) {
+    res.status(error.statusCode || 500).json({
+      message: error.statusCode ? error.message : 'Unable to load Google Analytics dashboard.',
     });
   }
 };

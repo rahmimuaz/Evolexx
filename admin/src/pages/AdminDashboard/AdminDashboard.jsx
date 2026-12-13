@@ -369,9 +369,18 @@ const AdminDashboard = () => {
               <p className="ga4-panel-subtitle">Google Analytics 4 · Property {ga4?.propertyId || '493465239'}</p>
             </div>
           </div>
-          {analytics?.startDate && analytics?.endDate && (
-            <span className="ga4-date-range">{analytics.startDate} – {analytics.endDate}</span>
-          )}
+          <div className="ga4-panel-actions">
+            {analytics?.startDate && analytics?.endDate && (
+              <span className="ga4-date-range">{analytics.startDate} – {analytics.endDate}</span>
+            )}
+            <button
+              type="button"
+              className="ga4-open-full-btn"
+              onClick={() => navigate('/admin/analytics')}
+            >
+              Open full Google Analytics
+            </button>
+          </div>
         </div>
         <div className="admin-card-body">
           {!ga4?.configured ? (

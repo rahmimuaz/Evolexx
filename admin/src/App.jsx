@@ -26,6 +26,7 @@ const NewArrivals = lazy(() => import('./pages/Inventory/NewArrivals'));
 const ProductOrder = lazy(() => import('./pages/Inventory/ProductOrder'));
 const HeroVideoManager = lazy(() => import('./pages/Settings/HeroVideoManager'));
 const LocalSales = lazy(() => import('./pages/LocalSales/LocalSales'));
+const GoogleAnalytics = lazy(() => import('./pages/GoogleAnalytics/GoogleAnalytics'));
 
 // Loading fallback component
 const LoadingFallback = () => (
@@ -71,6 +72,7 @@ function AppContent() {
               <Route path="/admin/product-order" element={<ProductOrder />} />
               <Route path="/admin/hero-video" element={<HeroVideoManager />} />
               <Route path="/admin/local-sales" element={<LocalSales />} />
+              <Route path="/admin/analytics" element={<GoogleAnalytics />} />
               <Route path="*" element={<AdminDashboard />} />
             </Routes>
           </Suspense>

@@ -9,9 +9,12 @@ import User from '../models/userModel.js';
 const TIMEZONE = 'Asia/Colombo';
 const GA4_SCOPE = 'https://www.googleapis.com/auth/analytics.readonly';
 const GA4_CACHE_TTL_MS = 5 * 60 * 1000;
+const GA4_REALTIME_CACHE_TTL_MS = 15 * 1000;
 const RANGE_DAYS = { '7d': 7, '30d': 30, '90d': 90, '365d': 365 };
 const CANCELLED_STATUSES = new Set(['declined', 'denied', 'cancelled']);
 const ga4Cache = new Map();
+const ga4RealtimeCache = new Map();
+const ga4FullCache = new Map();
 
 export const colomboDayKey = (value) => {
   const date = value instanceof Date ? value : new Date(value);
@@ -410,4 +413,438 @@ export async function getAdminAnalyticsOverview(range = '30d', deps = {}) {
     getGa4Analytics(range, { ...deps, now }),
   ]);
   return { ...store, ga4 };
+}
+
+async function postGa4(url, accessToken, fetchFn, body) {
+  const response = await fetchFn(url, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json',
+    },
+    signal: AbortSignal.timeout(8000),
+    body: JSON.stringify(body),
+  });
+  if (!response.ok) {
+    throw Object.assign(new Error(`GA4 Data API returned HTTP ${response.status}.`), { statusCode: response.status });
+  }
+  return response.json();
+}
+
+const runGa4Realtime = (propertyId, accessToken, fetchFn, body) =>
+  postGa4(`https://analyticsdata.googleapis.com/v1beta/properties/${propertyId}:runRealtimeReport`, accessToken, fetchFn, body);
+
+const runGa4Batch = (propertyId, accessToken, fetchFn, requests) =>
+  postGa4(`https://analyticsdata.googleapis.com/v1beta/properties/${propertyId}:batchRunReports`, accessToken, fetchFn, { requests });
+
+const formatGaDate = (raw = '') =>
+  /^\d{8}$/.test(raw) ? `${raw.slice(0, 4)}-${raw.slice(4, 6)}-${raw.slice(6, 8)}` : raw;
+
+function parseRealtimeDashboard(results) {
+  const succeeded = results.filter((item) => item.status === 'fulfilled');
+  if (!succeeded.length) {
+    return {
+      activeUsers30m: 0,
+      activeUsers5m: 0,
+      pageViews30m: 0,
+      eventCount30m: 0,
+      perMinute: Array.from({ length: 30 }, (_, idx) => {
+        const minutesAgo = 29 - idx;
+        return { minutesAgo, label: `-${minutesAgo + 1}m`, activeUsers: 0 };
+      }),
+      pages: [],
+      events: [],
+      countries: [],
+      devices: [],
+      audiences: [],
+      error: results[0]?.reason?.message || 'Unable to load realtime GA4 data right now.',
+    };
+  }
+
+  const [totalsRes, minuteRes, pagesRes, eventsRes, countriesRes, devicesRes, audiencesRes] = results;
+  let activeUsers30m = 0;
+  let activeUsers5m = 0;
+  let pageViews30m = 0;
+  let eventCount30m = 0;
+
+  if (totalsRes?.status === 'fulfilled') {
+    for (const row of totalsRes.value?.rows || []) {
+      const rangeName = row.dimensionValues?.[0]?.value || 'last30';
+      const users = Number(row.metricValues?.[0]?.value) || 0;
+      const views = Number(row.metricValues?.[1]?.value) || 0;
+      const events = Number(row.metricValues?.[2]?.value) || 0;
+      if (rangeName === 'last5' || rangeName === 'date_range_1') {
+        activeUsers5m = users;
+      } else {
+        activeUsers30m = users;
+        pageViews30m = views;
+        eventCount30m = events;
+      }
+    }
+  }
+
+  const minuteMap = new Map();
+  if (minuteRes?.status === 'fulfilled') {
+    for (const row of minuteRes.value?.rows || []) {
+      const minute = Number(row.dimensionValues?.[0]?.value);
+      if (Number.isInteger(minute) && minute >= 0 && minute < 30) {
+        minuteMap.set(minute, Number(row.metricValues?.[0]?.value) || 0);
+      }
+    }
+  }
+  const perMinute = Array.from({ length: 30 }, (_, idx) => {
+    const minutesAgo = 29 - idx;
+    return {
+      minutesAgo,
+      label: `-${minutesAgo + 1}m`,
+      activeUsers: minuteMap.get(minutesAgo) || 0,
+    };
+  });
+
+  const mapRows = (res, mapper) =>
+    res?.status === 'fulfilled' ? (res.value?.rows || []).map(mapper) : [];
+
+  return {
+    activeUsers30m,
+    activeUsers5m,
+    pageViews30m,
+    eventCount30m,
+    perMinute,
+    pages: mapRows(pagesRes, (row) => ({
+      title: row.dimensionValues?.[0]?.value || '(not set)',
+      views: Number(row.metricValues?.[0]?.value) || 0,
+      users: Number(row.metricValues?.[1]?.value) || 0,
+    })),
+    events: mapRows(eventsRes, (row) => ({
+      name: row.dimensionValues?.[0]?.value || '(not set)',
+      count: Number(row.metricValues?.[0]?.value) || 0,
+      users: Number(row.metricValues?.[1]?.value) || 0,
+    })),
+    countries: mapRows(countriesRes, (row) => ({
+      country: row.dimensionValues?.[0]?.value || '(not set)',
+      users: Number(row.metricValues?.[0]?.value) || 0,
+      views: Number(row.metricValues?.[1]?.value) || 0,
+    })),
+    devices: mapRows(devicesRes, (row) => ({
+      device: row.dimensionValues?.[0]?.value || '(not set)',
+      users: Number(row.metricValues?.[0]?.value) || 0,
+    })),
+    audiences: mapRows(audiencesRes, (row) => ({
+      audience: row.dimensionValues?.[0]?.value || 'All Users',
+      users: Number(row.metricValues?.[0]?.value) || 0,
+    })),
+    error: null,
+  };
+}
+
+function parseFullReports(batchResults) {
+  const [batchOne, batchTwo] = batchResults;
+  if (batchOne.status !== 'fulfilled' && batchTwo.status !== 'fulfilled') {
+    return {
+      overview: {
+        activeUsers: 0,
+        newUsers: 0,
+        sessions: 0,
+        engagedSessions: 0,
+        engagementRate: 0,
+        averageSessionDuration: 0,
+        pageViews: 0,
+        eventCount: 0,
+        purchases: 0,
+        purchaseRevenue: 0,
+      },
+      dailySeries: [],
+      events: [],
+      funnel: { view_item: 0, add_to_cart: 0, begin_checkout: 0, purchase: 0 },
+      topPages: [],
+      topChannels: [],
+      countries: [],
+      tech: [],
+      topSearches: [],
+      error: batchOne.reason?.message || batchTwo.reason?.message || 'Unable to load GA4 reports right now.',
+    };
+  }
+
+  const [overviewRep, trendRep, eventsRep, pagesRep, channelsRep] =
+    batchOne.status === 'fulfilled' ? (batchOne.value?.reports || []) : [];
+  const [countriesRep, techRep, searchRep] =
+    batchTwo.status === 'fulfilled' ? (batchTwo.value?.reports || []) : [];
+
+  const ov = overviewRep?.rows?.[0]?.metricValues || [];
+  const events = (eventsRep?.rows || []).map((row) => ({
+    name: row.dimensionValues?.[0]?.value || '(not set)',
+    count: Number(row.metricValues?.[0]?.value) || 0,
+    users: Number(row.metricValues?.[1]?.value) || 0,
+  }));
+
+  const funnel = { view_item: 0, add_to_cart: 0, begin_checkout: 0, purchase: 0 };
+  for (const ev of events) {
+    if (Object.hasOwn(funnel, ev.name)) funnel[ev.name] = ev.count;
+  }
+
+  return {
+    overview: {
+      activeUsers: Number(ov[0]?.value) || 0,
+      newUsers: Number(ov[1]?.value) || 0,
+      sessions: Number(ov[2]?.value) || 0,
+      engagedSessions: Number(ov[3]?.value) || 0,
+      engagementRate: Number(ov[4]?.value) || 0,
+      averageSessionDuration: Number(ov[5]?.value) || 0,
+      pageViews: Number(ov[6]?.value) || 0,
+      eventCount: Number(ov[7]?.value) || 0,
+      purchases: Number(ov[8]?.value) || 0,
+      purchaseRevenue: roundMoney(ov[9]?.value),
+    },
+    dailySeries: (trendRep?.rows || []).map((row) => ({
+      date: formatGaDate(row.dimensionValues?.[0]?.value || ''),
+      activeUsers: Number(row.metricValues?.[0]?.value) || 0,
+      sessions: Number(row.metricValues?.[1]?.value) || 0,
+      pageViews: Number(row.metricValues?.[2]?.value) || 0,
+      eventCount: Number(row.metricValues?.[3]?.value) || 0,
+    })),
+    events,
+    funnel,
+    topPages: (pagesRep?.rows || []).map((row) => ({
+      path: row.dimensionValues?.[0]?.value || '/',
+      title: row.dimensionValues?.[1]?.value || '(not set)',
+      views: Number(row.metricValues?.[0]?.value) || 0,
+      users: Number(row.metricValues?.[1]?.value) || 0,
+      eventCount: Number(row.metricValues?.[2]?.value) || 0,
+    })),
+    topChannels: (channelsRep?.rows || []).map((row) => ({
+      channelGroup: row.dimensionValues?.[0]?.value || 'Unassigned',
+      source: row.dimensionValues?.[1]?.value || '(direct)',
+      medium: row.dimensionValues?.[2]?.value || '(none)',
+      sessions: Number(row.metricValues?.[0]?.value) || 0,
+      users: Number(row.metricValues?.[1]?.value) || 0,
+      engagedSessions: Number(row.metricValues?.[2]?.value) || 0,
+    })),
+    countries: (countriesRep?.rows || []).map((row) => ({
+      country: row.dimensionValues?.[0]?.value || '(not set)',
+      users: Number(row.metricValues?.[0]?.value) || 0,
+      sessions: Number(row.metricValues?.[1]?.value) || 0,
+      views: Number(row.metricValues?.[2]?.value) || 0,
+    })),
+    tech: (techRep?.rows || []).map((row) => ({
+      device: row.dimensionValues?.[0]?.value || '(not set)',
+      browser: row.dimensionValues?.[1]?.value || '(not set)',
+      users: Number(row.metricValues?.[0]?.value) || 0,
+      sessions: Number(row.metricValues?.[1]?.value) || 0,
+    })),
+    topSearches: (searchRep?.rows || [])
+      .map((row) => ({
+        term: row.dimensionValues?.[0]?.value || '',
+        count: Number(row.metricValues?.[0]?.value) || 0,
+      }))
+      .filter((item) => item.term && item.term !== '(not set)'),
+    error: null,
+  };
+}
+
+export async function getGa4FullDashboard(rangeInput = '30d', deps = {}) {
+  const nowDate = deps.now || new Date();
+  const { range, startDate, endDate } = parseRange(rangeInput, nowDate);
+  const creds = deps.credentials || readGa4Credentials();
+  const propertyId = creds?.propertyId || '493465239';
+
+  if (!creds || creds.unconfigured) {
+    return {
+      configured: false,
+      propertyId,
+      range,
+      startDate,
+      endDate,
+      timezone: TIMEZONE,
+      message: 'Set GA4_SERVICE_ACCOUNT_JSON on the backend to load live GA4 traffic and conversion funnel metrics.',
+    };
+  }
+  if (creds.invalidConfig) {
+    return { configured: false, propertyId, range, startDate, endDate, timezone: TIMEZONE, error: 'GA4_SERVICE_ACCOUNT_JSON is not valid JSON.' };
+  }
+
+  const nowMs = Date.now();
+  const rtCacheKey = propertyId;
+  const fullCacheKey = `${propertyId}:${range}:${endDate}`;
+  const cachedRealtime = !deps.skipCache && ga4RealtimeCache.get(rtCacheKey);
+  const cachedReports = !deps.skipCache && ga4FullCache.get(fullCacheKey);
+  const hasRealtime = Boolean(cachedRealtime && nowMs - cachedRealtime.at < GA4_REALTIME_CACHE_TTL_MS);
+  const hasReports = Boolean(cachedReports && nowMs - cachedReports.at < GA4_CACHE_TTL_MS);
+
+  if (hasRealtime && hasReports) {
+    return {
+      configured: true,
+      propertyId,
+      range,
+      startDate,
+      endDate,
+      timezone: TIMEZONE,
+      updatedAt: new Date(cachedRealtime.at).toISOString(),
+      realtime: cachedRealtime.data,
+      reports: cachedReports.data,
+    };
+  }
+
+  try {
+    const accessToken = deps.getAccessToken
+      ? await deps.getAccessToken(creds)
+      : (await new JWT({ email: creds.clientEmail, key: creds.privateKey, scopes: [GA4_SCOPE] }).getAccessToken()).token;
+
+    const fetchFn = deps.fetchImpl || fetch;
+    const dateRanges = [{ startDate, endDate }];
+
+    const realtimePromise = hasRealtime
+      ? Promise.resolve(null)
+      : Promise.allSettled([
+          runGa4Realtime(propertyId, accessToken, fetchFn, {
+            metrics: [{ name: 'activeUsers' }, { name: 'screenPageViews' }, { name: 'eventCount' }],
+            minuteRanges: [
+              { name: 'last30', startMinutesAgo: 29, endMinutesAgo: 0 },
+              { name: 'last5', startMinutesAgo: 4, endMinutesAgo: 0 },
+            ],
+          }),
+          runGa4Realtime(propertyId, accessToken, fetchFn, {
+            dimensions: [{ name: 'minutesAgo' }],
+            metrics: [{ name: 'activeUsers' }],
+          }),
+          runGa4Realtime(propertyId, accessToken, fetchFn, {
+            dimensions: [{ name: 'unifiedScreenName' }],
+            metrics: [{ name: 'screenPageViews' }, { name: 'activeUsers' }],
+            orderBys: [{ metric: { metricName: 'screenPageViews' }, desc: true }],
+            limit: 10,
+          }),
+          runGa4Realtime(propertyId, accessToken, fetchFn, {
+            dimensions: [{ name: 'eventName' }],
+            metrics: [{ name: 'eventCount' }, { name: 'activeUsers' }],
+            orderBys: [{ metric: { metricName: 'eventCount' }, desc: true }],
+            limit: 15,
+          }),
+          runGa4Realtime(propertyId, accessToken, fetchFn, {
+            dimensions: [{ name: 'country' }],
+            metrics: [{ name: 'activeUsers' }, { name: 'screenPageViews' }],
+            orderBys: [{ metric: { metricName: 'activeUsers' }, desc: true }],
+            limit: 10,
+          }),
+          runGa4Realtime(propertyId, accessToken, fetchFn, {
+            dimensions: [{ name: 'deviceCategory' }],
+            metrics: [{ name: 'activeUsers' }],
+            orderBys: [{ metric: { metricName: 'activeUsers' }, desc: true }],
+            limit: 8,
+          }),
+          runGa4Realtime(propertyId, accessToken, fetchFn, {
+            dimensions: [{ name: 'audienceName' }],
+            metrics: [{ name: 'activeUsers' }],
+            orderBys: [{ metric: { metricName: 'activeUsers' }, desc: true }],
+            limit: 8,
+          }),
+        ]);
+
+    const reportsPromise = hasReports
+      ? Promise.resolve(null)
+      : Promise.allSettled([
+          runGa4Batch(propertyId, accessToken, fetchFn, [
+            {
+              dateRanges,
+              metrics: [
+                { name: 'activeUsers' },
+                { name: 'newUsers' },
+                { name: 'sessions' },
+                { name: 'engagedSessions' },
+                { name: 'engagementRate' },
+                { name: 'averageSessionDuration' },
+                { name: 'screenPageViews' },
+                { name: 'eventCount' },
+                { name: 'ecommercePurchases' },
+                { name: 'purchaseRevenue' },
+              ],
+            },
+            {
+              dateRanges,
+              dimensions: [{ name: 'date' }],
+              metrics: [
+                { name: 'activeUsers' },
+                { name: 'sessions' },
+                { name: 'screenPageViews' },
+                { name: 'eventCount' },
+              ],
+              orderBys: [{ dimension: { dimensionName: 'date' } }],
+              limit: 366,
+            },
+            {
+              dateRanges,
+              dimensions: [{ name: 'eventName' }],
+              metrics: [{ name: 'eventCount' }, { name: 'totalUsers' }],
+              orderBys: [{ metric: { metricName: 'eventCount' }, desc: true }],
+              limit: 20,
+            },
+            {
+              dateRanges,
+              dimensions: [{ name: 'pagePath' }, { name: 'pageTitle' }],
+              metrics: [{ name: 'screenPageViews' }, { name: 'activeUsers' }, { name: 'eventCount' }],
+              orderBys: [{ metric: { metricName: 'screenPageViews' }, desc: true }],
+              limit: 15,
+            },
+            {
+              dateRanges,
+              dimensions: [{ name: 'sessionDefaultChannelGroup' }, { name: 'sessionSource' }, { name: 'sessionMedium' }],
+              metrics: [{ name: 'sessions' }, { name: 'activeUsers' }, { name: 'engagedSessions' }],
+              orderBys: [{ metric: { metricName: 'sessions' }, desc: true }],
+              limit: 12,
+            },
+          ]),
+          runGa4Batch(propertyId, accessToken, fetchFn, [
+            {
+              dateRanges,
+              dimensions: [{ name: 'country' }],
+              metrics: [{ name: 'activeUsers' }, { name: 'sessions' }, { name: 'screenPageViews' }],
+              orderBys: [{ metric: { metricName: 'activeUsers' }, desc: true }],
+              limit: 10,
+            },
+            {
+              dateRanges,
+              dimensions: [{ name: 'deviceCategory' }, { name: 'browser' }],
+              metrics: [{ name: 'activeUsers' }, { name: 'sessions' }],
+              orderBys: [{ metric: { metricName: 'activeUsers' }, desc: true }],
+              limit: 10,
+            },
+            {
+              dateRanges,
+              dimensions: [{ name: 'searchTerm' }],
+              metrics: [{ name: 'eventCount' }],
+              orderBys: [{ metric: { metricName: 'eventCount' }, desc: true }],
+              limit: 12,
+            },
+          ]),
+        ]);
+
+    const [rtResults, batchResults] = await Promise.all([realtimePromise, reportsPromise]);
+    const realtime = hasRealtime ? cachedRealtime.data : parseRealtimeDashboard(rtResults);
+    const reports = hasReports ? cachedReports.data : parseFullReports(batchResults);
+
+    if (!deps.skipCache) {
+      if (!hasRealtime && !realtime.error) ga4RealtimeCache.set(rtCacheKey, { at: nowMs, data: realtime });
+      if (!hasReports && !reports.error) ga4FullCache.set(fullCacheKey, { at: nowMs, data: reports });
+    }
+
+    return {
+      configured: true,
+      propertyId,
+      range,
+      startDate,
+      endDate,
+      timezone: TIMEZONE,
+      updatedAt: new Date(nowMs).toISOString(),
+      realtime,
+      reports,
+    };
+  } catch {
+    return {
+      configured: true,
+      propertyId,
+      range,
+      startDate,
+      endDate,
+      timezone: TIMEZONE,
+      error: 'Unable to fetch GA4 data right now.',
+    };
+  }
 }
