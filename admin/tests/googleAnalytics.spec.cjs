@@ -71,6 +71,30 @@ const sampleFullGa4 = (range = '30d') => ({
       { device: 'desktop', browser: 'Safari', users: 14, sessions: 20 },
     ],
     topSearches: [{ term: 'iphone 16', count: 7 }],
+    products: [
+      {
+        name: 'iPhone 16 Pro',
+        category: 'Phones',
+        viewed: 50,
+        addedToCart: 12,
+        checkedOut: 5,
+        purchased: 3,
+        revenue: 120000,
+        cartRate: 24,
+        purchaseRate: 6,
+      },
+      {
+        name: 'Anker USB-C Cable',
+        category: 'Accessories',
+        viewed: 40,
+        addedToCart: 4,
+        checkedOut: 1,
+        purchased: 0,
+        revenue: 0,
+        cartRate: 10,
+        purchaseRate: 0,
+      },
+    ],
     error: null,
   },
 });
@@ -115,6 +139,18 @@ test('sidebar navigates to full Google Analytics page with Realtime overview and
   await page.getByRole('button', { name: 'Engagement & Events', exact: true }).click();
   await expect(page.getByText('Shopping activity funnel')).toBeVisible();
   await expect(page.getByText('iphone 16', { exact: true })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Products & Ecommerce', exact: true }).click();
+  await expect(page.getByText('Product conversion breakdown')).toBeVisible();
+  await expect(page.getByText('iPhone 16 Pro').first()).toBeVisible();
+  await expect(page.getByText('Anker USB-C Cable').first()).toBeVisible();
+  await expect(page.getByText('6%', { exact: true })).toBeVisible();
+  await page.getByLabel('Filter products').fill('Anker');
+  await expect(page.locator('tbody').getByText('Anker USB-C Cable')).toBeVisible();
+  await expect(page.locator('tbody').getByText('iPhone 16 Pro')).toHaveCount(0);
+  await page.getByLabel('Filter products').fill('');
+  await page.getByLabel('Sort products').selectOption('opportunity');
+  await expect(page.locator('tbody tr').first()).toContainText('Anker USB-C Cable');
 
   await page.getByRole('button', { name: 'Acquisition & Tech', exact: true }).click();
   await expect(page.getByText('Organic Search')).toBeVisible();

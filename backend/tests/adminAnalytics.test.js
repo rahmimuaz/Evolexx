@@ -272,6 +272,13 @@ test('GET /api/admin/analytics/ga4 enforces auth/range and getGa4FullDashboard p
             { rows: [{ dimensionValues: [{ value: 'Sri Lanka' }], metricValues: [{ value: '38' }, { value: '50' }, { value: '130' }] }] },
             { rows: [{ dimensionValues: [{ value: 'mobile' }, { value: 'Chrome' }], metricValues: [{ value: '28' }, { value: '35' }] }] },
             { rows: [{ dimensionValues: [{ value: '(not set)' }], metricValues: [{ value: '4' }] }, { dimensionValues: [{ value: 'iphone 16' }], metricValues: [{ value: '9' }] }] },
+            {
+              rows: [
+                { dimensionValues: [{ value: '(not set)' }, { value: '(not set)' }], metricValues: [{ value: '10' }, { value: '0' }, { value: '0' }, { value: '0' }, { value: '0' }] },
+                { dimensionValues: [{ value: 'iPhone 16 Pro' }, { value: 'Phones' }], metricValues: [{ value: '50' }, { value: '12' }, { value: '5' }, { value: '3' }, { value: '120000' }] },
+                { dimensionValues: [{ value: 'Anker Cable' }, { value: '(not set)' }], metricValues: [{ value: '40' }, { value: '4' }, { value: '0' }, { value: '0' }, { value: '0' }] },
+              ],
+            },
           ],
         }),
       };
@@ -300,4 +307,28 @@ test('GET /api/admin/analytics/ga4 enforces auth/range and getGa4FullDashboard p
   assert.equal(full.reports.topChannels[0].channelGroup, 'Organic Search');
   assert.equal(full.reports.tech[0].browser, 'Chrome');
   assert.deepEqual(full.reports.topSearches, [{ term: 'iphone 16', count: 9 }]);
+  assert.deepEqual(full.reports.products, [
+    {
+      name: 'iPhone 16 Pro',
+      category: 'Phones',
+      viewed: 50,
+      addedToCart: 12,
+      checkedOut: 5,
+      purchased: 3,
+      revenue: 120000,
+      cartRate: 24,
+      purchaseRate: 6,
+    },
+    {
+      name: 'Anker Cable',
+      category: 'Uncategorized',
+      viewed: 40,
+      addedToCart: 4,
+      checkedOut: 0,
+      purchased: 0,
+      revenue: 0,
+      cartRate: 10,
+      purchaseRate: 0,
+    },
+  ]);
 });

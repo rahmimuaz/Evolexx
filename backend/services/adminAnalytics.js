@@ -561,13 +561,14 @@ function parseFullReports(batchResults) {
       countries: [],
       tech: [],
       topSearches: [],
+      products: [],
       error: batchOne.reason?.message || batchTwo.reason?.message || 'Unable to load GA4 reports right now.',
     };
   }
 
   const [overviewRep, trendRep, eventsRep, pagesRep, channelsRep] =
     batchOne.status === 'fulfilled' ? (batchOne.value?.reports || []) : [];
-  const [countriesRep, techRep, searchRep] =
+  const [countriesRep, techRep, searchRep, productsRep] =
     batchTwo.status === 'fulfilled' ? (batchTwo.value?.reports || []) : [];
 
   const ov = overviewRep?.rows?.[0]?.metricValues || [];
@@ -637,6 +638,28 @@ function parseFullReports(batchResults) {
         count: Number(row.metricValues?.[0]?.value) || 0,
       }))
       .filter((item) => item.term && item.term !== '(not set)'),
+    products: (productsRep?.rows || [])
+      .map((row) => {
+        const name = row.dimensionValues?.[0]?.value || '';
+        const category = row.dimensionValues?.[1]?.value || '(not set)';
+        const viewed = Number(row.metricValues?.[0]?.value) || 0;
+        const addedToCart = Number(row.metricValues?.[1]?.value) || 0;
+        const checkedOut = Number(row.metricValues?.[2]?.value) || 0;
+        const purchased = Number(row.metricValues?.[3]?.value) || 0;
+        const revenue = roundMoney(row.metricValues?.[4]?.value);
+        return {
+          name,
+          category: category === '(not set)' ? 'Uncategorized' : category,
+          viewed,
+          addedToCart,
+          checkedOut,
+          purchased,
+          revenue,
+          cartRate: viewed > 0 ? Math.round((addedToCart / viewed) * 1000) / 10 : 0,
+          purchaseRate: viewed > 0 ? Math.round((purchased / viewed) * 1000) / 10 : 0,
+        };
+      })
+      .filter((item) => item.name && item.name !== '(not set)'),
     error: null,
   };
 }
@@ -812,6 +835,19 @@ export async function getGa4FullDashboard(rangeInput = '30d', deps = {}) {
               metrics: [{ name: 'eventCount' }],
               orderBys: [{ metric: { metricName: 'eventCount' }, desc: true }],
               limit: 12,
+            },
+            {
+              dateRanges,
+              dimensions: [{ name: 'itemName' }, { name: 'itemCategory' }],
+              metrics: [
+                { name: 'itemsViewed' },
+                { name: 'itemsAddedToCart' },
+                { name: 'itemsCheckedOut' },
+                { name: 'itemsPurchased' },
+                { name: 'itemRevenue' },
+              ],
+              orderBys: [{ metric: { metricName: 'itemsViewed' }, desc: true }],
+              limit: 25,
             },
           ]),
         ]);

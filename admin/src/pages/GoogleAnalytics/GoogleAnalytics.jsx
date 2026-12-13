@@ -43,6 +43,7 @@ const TABS = [
   { id: 'realtime', label: 'Realtime overview' },
   { id: 'snapshot', label: 'Reports snapshot' },
   { id: 'engagement', label: 'Engagement & Events' },
+  { id: 'products', label: 'Products & Ecommerce' },
   { id: 'acquisition', label: 'Acquisition & Tech' },
 ];
 
@@ -144,6 +145,8 @@ const GoogleAnalytics = () => {
   const [activeTab, setActiveTab] = useState('realtime');
   const [range, setRange] = useState('30d');
   const [trendMetric, setTrendMetric] = useState('activeUsers');
+  const [productQuery, setProductQuery] = useState('');
+  const [productSort, setProductSort] = useState('viewed');
   const [autoRefresh, setAutoRefresh] = useState(true);
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -193,6 +196,67 @@ const GoogleAnalytics = () => {
   const countries = Array.isArray(reports.countries) ? reports.countries : [];
   const tech = Array.isArray(reports.tech) ? reports.tech : [];
   const topSearches = Array.isArray(reports.topSearches) ? reports.topSearches : [];
+  const productsList = useMemo(() => (Array.isArray(reports.products) ? reports.products : []), [reports.products]);
+
+  const productTotals = useMemo(() => {
+    const totals = productsList.reduce(
+      (acc, item) => ({
+        viewed: acc.viewed + (Number(item.viewed) || 0),
+        addedToCart: acc.addedToCart + (Number(item.addedToCart) || 0),
+        checkedOut: acc.checkedOut + (Number(item.checkedOut) || 0),
+        purchased: acc.purchased + (Number(item.purchased) || 0),
+        revenue: acc.revenue + (Number(item.revenue) || 0),
+      }),
+      { viewed: 0, addedToCart: 0, checkedOut: 0, purchased: 0, revenue: 0 },
+    );
+    return {
+      ...totals,
+      cartRate: totals.viewed > 0 ? Math.round((totals.addedToCart / totals.viewed) * 1000) / 10 : 0,
+      purchaseRate: totals.viewed > 0 ? Math.round((totals.purchased / totals.viewed) * 1000) / 10 : 0,
+    };
+  }, [productsList]);
+
+  const productInsights = useMemo(() => {
+    if (!productsList.length) return null;
+    const mostViewed = [...productsList].sort((a, b) => b.viewed - a.viewed)[0];
+    const topRevenue = [...productsList].sort((a, b) => b.revenue - a.revenue || b.purchased - a.purchased)[0];
+    const needsAttention = [...productsList]
+      .filter((item) => item.viewed > 0)
+      .sort((a, b) => a.purchaseRate - b.purchaseRate || b.viewed - a.viewed)[0] || mostViewed;
+    return { mostViewed, topRevenue, needsAttention };
+  }, [productsList]);
+
+  const filteredProducts = useMemo(() => {
+    const query = productQuery.trim().toLowerCase();
+    const matched = query
+      ? productsList.filter(
+          (item) =>
+            item.name.toLowerCase().includes(query) ||
+            (item.category || '').toLowerCase().includes(query),
+        )
+      : [...productsList];
+
+    const sorters = {
+      viewed: (a, b) => b.viewed - a.viewed || b.revenue - a.revenue,
+      addedToCart: (a, b) => b.addedToCart - a.addedToCart || b.viewed - a.viewed,
+      purchased: (a, b) => b.purchased - a.purchased || b.revenue - a.revenue,
+      revenue: (a, b) => b.revenue - a.revenue || b.purchased - a.purchased,
+      opportunity: (a, b) => a.purchaseRate - b.purchaseRate || b.viewed - a.viewed,
+    };
+    return matched.sort(sorters[productSort] || sorters.viewed);
+  }, [productsList, productQuery, productSort]);
+
+  const productBarData = useMemo(() => {
+    const top = productsList.slice(0, 8);
+    return {
+      labels: top.map((p) => (p.name.length > 24 ? `${p.name.slice(0, 22)}…` : p.name)),
+      datasets: [
+        { label: 'Viewed', data: top.map((p) => p.viewed), backgroundColor: '#1a73e8', borderRadius: 4 },
+        { label: 'Added to cart', data: top.map((p) => p.addedToCart), backgroundColor: '#f59e0b', borderRadius: 4 },
+        { label: 'Purchased', data: top.map((p) => p.purchased), backgroundColor: '#0f9d58', borderRadius: 4 },
+      ],
+    };
+  }, [productsList]);
 
   const realtimeBarData = useMemo(
     () => ({
@@ -709,6 +773,167 @@ const GoogleAnalytics = () => {
                             <td>{formatNumber(p.views)}</td>
                             <td>{formatNumber(p.users)}</td>
                             <td>{formatNumber(p.eventCount)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </article>
+            </section>
+          )}
+
+          {activeTab === 'products' && (
+            <section className="ga-section" aria-label="Products and Ecommerce">
+              <div className="ga-product-kpi-grid">
+                <article className="ga-card ga-kpi-card">
+                  <span>Items viewed</span>
+                  <strong>{formatNumber(productTotals.viewed)}</strong>
+                  <small>Across {formatNumber(productsList.length)} tracked products</small>
+                </article>
+                <article className="ga-card ga-kpi-card">
+                  <span>Items added to cart</span>
+                  <strong>{formatNumber(productTotals.addedToCart)}</strong>
+                  <small>{productTotals.cartRate}% view-to-cart rate</small>
+                </article>
+                <article className="ga-card ga-kpi-card">
+                  <span>Items checked out</span>
+                  <strong>{formatNumber(productTotals.checkedOut)}</strong>
+                  <small>Entered checkout flow</small>
+                </article>
+                <article className="ga-card ga-kpi-card">
+                  <span>Items purchased</span>
+                  <strong>{formatNumber(productTotals.purchased)}</strong>
+                  <small>{productTotals.purchaseRate}% view-to-purchase rate</small>
+                </article>
+                <article className="ga-card ga-kpi-card">
+                  <span>Item revenue</span>
+                  <strong>{formatLkr(productTotals.revenue)}</strong>
+                  <small>GA4 item-scoped revenue</small>
+                </article>
+              </div>
+
+              {productInsights && (
+                <div className="ga-insight-grid">
+                  <article className="ga-card ga-insight-card">
+                    <span className="ga-insight-label">Most viewed product</span>
+                    <strong>{productInsights.mostViewed.name}</strong>
+                    <small>
+                      {formatNumber(productInsights.mostViewed.viewed)} views · {formatNumber(productInsights.mostViewed.addedToCart)} carted
+                    </small>
+                  </article>
+                  <article className="ga-card ga-insight-card">
+                    <span className="ga-insight-label">Top revenue product</span>
+                    <strong>{productInsights.topRevenue.name}</strong>
+                    <small>
+                      {formatLkr(productInsights.topRevenue.revenue)} · {formatNumber(productInsights.topRevenue.purchased)} purchased
+                    </small>
+                  </article>
+                  <article className="ga-card ga-insight-card ga-insight-warn">
+                    <span className="ga-insight-label">Needs attention (views vs buys)</span>
+                    <strong>{productInsights.needsAttention.name}</strong>
+                    <small>
+                      {formatNumber(productInsights.needsAttention.viewed)} views · {productInsights.needsAttention.purchaseRate}% buy rate
+                    </small>
+                  </article>
+                </div>
+              )}
+
+              <article className="ga-card">
+                <div className="ga-card-head">
+                  <div>
+                    <h2>Top viewed vs carted vs purchased</h2>
+                    <p className="ga-muted-note">Comparing interest and conversion across your top products</p>
+                  </div>
+                </div>
+                {productsList.length === 0 ? (
+                  <p className="ga-empty">No item-level ecommerce events recorded in this period yet.</p>
+                ) : (
+                  <div className="ga-line-wrap">
+                    <Bar
+                      data={productBarData}
+                      options={{
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        plugins: { legend: { position: 'bottom' }, tooltip: chartTooltip },
+                        scales: {
+                          x: { grid: { display: false }, ticks: { color: '#475569', font: { size: 11 } } },
+                          y: { beginAtZero: true, ticks: { color: '#64748b', precision: 0 }, grid: { color: '#edf2f7' } },
+                        },
+                      }}
+                    />
+                  </div>
+                )}
+              </article>
+
+              <article className="ga-card">
+                <div className="ga-card-head">
+                  <div>
+                    <h2>Product conversion breakdown</h2>
+                    <p className="ga-muted-note">Filter and sort products to spot high-interest, low-conversion items</p>
+                  </div>
+                  <div className="ga-product-toolbar">
+                    <input
+                      type="search"
+                      className="ga-search-input"
+                      placeholder="Filter by product or category..."
+                      aria-label="Filter products"
+                      value={productQuery}
+                      onChange={(e) => setProductQuery(e.target.value)}
+                    />
+                    <select
+                      className="ga-sort-select"
+                      aria-label="Sort products"
+                      value={productSort}
+                      onChange={(e) => setProductSort(e.target.value)}
+                    >
+                      <option value="viewed">Most viewed</option>
+                      <option value="addedToCart">Most added to cart</option>
+                      <option value="purchased">Most purchased</option>
+                      <option value="revenue">Highest revenue</option>
+                      <option value="opportunity">Low conversion first</option>
+                    </select>
+                  </div>
+                </div>
+
+                {filteredProducts.length === 0 ? (
+                  <p className="ga-empty">
+                    {productsList.length === 0
+                      ? 'No product ecommerce activity recorded for this range yet.'
+                      : 'No tracked products match your filter.'}
+                  </p>
+                ) : (
+                  <div className="admin-table-container">
+                    <table className="admin-table">
+                      <thead>
+                        <tr>
+                          <th>Product</th>
+                          <th>Category</th>
+                          <th>Viewed</th>
+                          <th>Added to cart</th>
+                          <th>Checked out</th>
+                          <th>Purchased</th>
+                          <th>View → Cart</th>
+                          <th>View → Buy</th>
+                          <th>Item revenue</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {filteredProducts.map((item, idx) => (
+                          <tr key={`${item.name}-${idx}`}>
+                            <td><strong>{item.name}</strong></td>
+                            <td>{item.category}</td>
+                            <td>{formatNumber(item.viewed)}</td>
+                            <td>{formatNumber(item.addedToCart)}</td>
+                            <td>{formatNumber(item.checkedOut)}</td>
+                            <td>{formatNumber(item.purchased)}</td>
+                            <td>{item.cartRate}%</td>
+                            <td>
+                              <span className={`ga-rate-badge ${item.purchaseRate >= 5 ? 'good' : item.viewed > 0 && item.purchased === 0 ? 'low' : ''}`}>
+                                {item.purchaseRate}%
+                              </span>
+                            </td>
+                            <td>{formatLkr(item.revenue)}</td>
                           </tr>
                         ))}
                       </tbody>
