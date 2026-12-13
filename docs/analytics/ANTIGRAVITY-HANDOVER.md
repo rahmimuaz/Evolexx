@@ -1,11 +1,11 @@
 # EVOLEXX — Antigravity Handover
 
-**Updated:** 12 December 2026, Asia/Colombo  
-**Purpose:** Continue from the existing local working tree without repeating completed work.
+**Updated:** 14 December 2026, Asia/Colombo
+**Purpose:** Preserve the project history and current status without repeating completed work. Historical release notes below describe earlier phases.
 
 ## 1. Current status
 
-**Batch 3 is live on `evolexx.lk` and `www.evolexx.lk` with GA4 enabled, and the 32-file release is synchronized to GitHub `main` (`19fdd30b`).**
+**Batch 3 was last verified live on `evolexx.lk` and `www.evolexx.lk` with GA4 enabled. Git `main` and `origin/main` currently match at `8b592d6f` (14 December local check). Current remote deployment state must be checked separately before changes.**
 
 | Item | State |
 |---|---|
@@ -15,10 +15,10 @@
 | Promoted to live domains (`evolexx.lk`, `www.evolexx.lk`) | Yes (`dpl_Ea8aWUsQ399U2JbRghN2jvhsY1zb`) |
 | GA4 tracking enabled | Yes (`REACT_APP_ANALYTICS_ENABLED=true`, `G-N5KYTFYYG9` on Vercel Production only) |
 | Batch 3 pushed to GitHub | Yes (`19fdd30b` on `origin/main`) |
-| Remaining local untracked docs | `ANTIGRAVITY-HANDOVER.md`, `docs/performance/batch2-production-results.*` |
+| Local working tree | Clean at the 14 December review, before the local dashboard range fixes described below |
 | Backend deployment for Batch 3 | None (no backend paths changed) |
 
-A fresh GitHub clone alone will **not** contain the Batch 3 changes. Preserve the current working tree. Do not run destructive reset/clean operations or overwrite it.
+The Batch 3 source and this handover are now committed to GitHub. Preserve any later local changes and check Git status before resetting or switching branches.
 
 ## 2. Project and infrastructure
 
@@ -147,7 +147,7 @@ No Redis, indexes, paid upgrades, region changes or sleeping-setting changes int
 
 ## 6. Batch 3 — GA4 implementation
 
-**Implemented and tested; included in candidate; tracking disabled.**
+**Implemented, tested, committed and subsequently activated on the storefront after owner approval.**
 
 One centralized, dependency-free analytics service controls payload construction and tag loading. No new analytics backend endpoint, database writes, indexes or paid service.
 
@@ -223,7 +223,7 @@ REACT_APP_GA_MEASUREMENT_ID=G-N5KYTFYYG9
 REACT_APP_ANALYTICS_ENABLED=false
 ```
 
-Vercel supplies `VERCEL_ENV`; Vite derives `REACT_APP_DEPLOYMENT_ENV`. Do not manually set the derived variable. Measurement ID is public, not an API secret. No production environment variables were changed for this release; the disabled flag was supplied as a build override.
+Vercel supplies `VERCEL_ENV`; Vite derives `REACT_APP_DEPLOYMENT_ENV`. Do not manually set the derived variable. Measurement ID is public, not an API secret. The first Option B candidate used a disabled build override. A later approved release set the storefront Production analytics variables and enabled GA4.
 
 ## 7. Public policy and contact corrections
 
@@ -286,10 +286,10 @@ Secure Resend endpoint proposal exists in the readiness report, including valida
 | Granular location/device collection | Disallowed in all 307 configured regions |
 | Four optional sharing settings | Off |
 | Internal traffic filter | Testing, not active exclusion |
-| User Data Collection Acknowledgement | Pending |
-| Data Processing Terms | Pending review |
+| User Data Collection Acknowledgement | Owner reported completed before the later enabled candidate; verify in Google before changing configuration |
+| Data Processing Terms | Owner reported completed before the later enabled candidate; verify in Google before changing configuration |
 
-Google acknowledgements and explicit activation approval are prerequisites for future analytics activation, **not blockers for an analytics-disabled release**.
+This table documents the transition from the earlier disabled candidate to the owner-approved enabled release. The later activation was reported and verified with a tag request; do not infer current live settings solely from this historical note.
 
 GA cookies are configured with `cookie_expires=15552000` and `cookie_update=false`. Local tests verify config and deletion of seeded cookies. Actual vendor cookie expiry/refresh and live ingestion remain unverified: tests use a recorder instead of Google's script. Browser restrictions may shorten cookie lifetime.
 
@@ -413,7 +413,7 @@ docs/analytics/privacy-policy-review.txt
 vercel.json
 ```
 
-This handover Markdown is an additional documentation artifact, **not part of the already-deployed 32-file release**. Do not automatically add it or the separate untracked `docs/performance/batch2-production-results.*` to that release.
+This handover and the Batch 2 production-result files were committed later in `8b592d6f`; they were not part of the original 32-file Batch 3 release.
 
 ## 13. Deferred and unresolved work
 
@@ -423,9 +423,9 @@ This handover Markdown is an additional documentation artifact, **not part of th
 - Successfully verified recovery test: **53 documents, 15 collections, 33 indexes; zero document restoration failures; GZIP and SHA-256 passed.** This does not establish recurring backup protection or a secondary copy.
 - Resend contact backend: owner-deferred.
 - Historical intermittent 503 cause: unresolved.
-- Real GA cookie behavior, network payloads and ingestion: pending approved activation verification.
+- Owner reported a live Google tag request (200), collect request (204), and withdrawal silence after activation; full vendor cookie lifetime and long-term ingestion quality remain unverified.
 - Internal traffic filter remains Testing.
-- Batch 4 admin analytics dashboard: not implemented; separate future approval.
+- Batch 4 admin store and GA4 dashboard: implemented in `0809f4b6`; live backend/admin deployment and data availability require separate verification. The 14 December reporting-range correction is described in Section 17; confirm its release state from Git and hosting before relying on it.
 - Card payment gateway: postponed.
 
 ## 14. Next plan
@@ -436,7 +436,7 @@ This handover Markdown is an additional documentation artifact, **not part of th
 4. Inspect candidate `dpl_6RJmV6fR61dQDesjyo4NbRgNKL7v` and obtain promotion approval. (Done; promoted to `evolexx.lk` and `www.evolexx.lk`)
 5. Live verification on `https://evolexx.lk`: owner confirmed login/cart/checkout display, `gtag/js?id=G-N5KYTFYYG9` (`200`), `collect` (`204`), and withdrawal (`0` new GA requests after reload, session/cart preserved, `0` console errors).
 6. Configured `REACT_APP_GA_MEASUREMENT_ID=G-N5KYTFYYG9` and `REACT_APP_ANALYTICS_ENABLED=true` on Vercel `evolexx` Production only, committed and pushed exact 32-file manifest (`19fdd30b`) to `origin/main`, and restored `createDeployments: 'enabled'`. (Done; resulting build `dpl_Ea8aWUsQ399U2JbRghN2jvhsY1zb` is `Ready` on `evolexx.lk` / `www.evolexx.lk`.)
-7. Plan Batch 4 and deferred maintenance separately. Do not start them automatically.
+7. Batch 4 implementation was committed in `0809f4b6`. Review its deployment and validate the local reporting corrections before any further rollout.
 
 ### Promotion/rollback reference
 
@@ -448,7 +448,7 @@ vercel rollback evolexx-bgt26hw8j-rahmi-muazs-projects.vercel.app \
   --scope rahmi-muazs-projects --yes
 ```
 
-Use the correct storefront project context; do not target admin. These commands are reference instructions, not a claim that promotion or rollback occurred.
+Use the correct storefront project context; do not target admin. The promotion described above occurred in December 2026; the rollback command is a reference only.
 
 ## 15. Read these existing reports
 
@@ -460,8 +460,12 @@ Use the correct storefront project context; do not target admin. These commands 
 - [Batch 1 production results](../performance/batch1-production-results.txt)
 - [Batch 2 production results](../performance/batch2-production-results.txt)
 
-Reports contain chronological snapshots. Later corrections supersede earlier pending Terms/refund decisions. Option B supersedes enabled-analytics release plans. This handover's candidate deployment facts supersede older 'not deployed' status statements. Source JSX remains authoritative for page text.
+Reports contain chronological snapshots. Later corrections supersede earlier pending Terms/refund decisions. The later approved GA4 activation and Git release supersede the earlier Option B disabled-analytics plan. Current Git and deployment facts supersede older candidate-only or 'not deployed' status statements. Source JSX remains authoritative for page text.
 
 ## 16. Instruction for Antigravity
 
-> Continue EVOLEXX from the existing local working tree and this handover. Preserve the approved 32-file Batch 3 release. Start with a read-only status review and the remaining candidate checks. Keep analytics disabled. Do not push, promote, redeploy, change production variables, modify database records, rotate credentials, change DNS/hosting plans or begin Batch 4 without explicit owner approval. Reuse existing tests and reports; do not repeat completed audits. Never expose secrets. Report any discrepancy between this handover and observed state before acting on it.
+> Continue EVOLEXX from the current Git working tree. Batch 3 is committed and GA4 was enabled on the storefront after owner approval; Batch 4 dashboard code is also committed. Review the 14 December reporting-range corrections and verify their backend/admin deployment state before further rollout. Do not push, deploy, change production variables, modify database records, rotate credentials or change DNS/hosting plans without owner approval. Reuse existing test results and never expose secrets.
+
+## 17. Local dashboard reporting corrections — 14 December 2026
+
+The previous Batch 4 dashboard offered an unbounded “All” store range while GA4 began on 1 January 2024. The correction replaces “All” with a clearly labeled 365-day range. The 7-, 30-, 90- and 365-day windows now use identical Asia/Colombo start and end calendar dates for both store and GA4 reporting; store queries use inclusive start/exclusive next-day boundaries. Product inventory counts use database counts rather than loading every product document. The admin test checks the 365D control and the backend test checks Colombo boundaries and GA4 request dates. Focused backend tests (4/4), the admin dashboard browser test (1/1), and the admin production build passed locally. Verify Git and hosting before treating this correction as live. Inventory and total-customer counts describe current state, independent of the selected sales date range. Longer-range order/sales records are still loaded for calculation and may need database aggregation at higher volumes.

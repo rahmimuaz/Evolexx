@@ -2,6 +2,8 @@ const { test, expect } = require('@playwright/test');
 
 const sampleAnalytics = (range, ga4Configured = true) => ({
   range,
+  startDate: '2026-12-11',
+  endDate: '2026-12-12',
   timezone: 'Asia/Colombo',
   summary: {
     totalProducts: 34,
@@ -73,6 +75,7 @@ test('admin dashboard renders store analytics, GA4 funnel, and switches ranges',
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible();
   await expect(page.getByText('LKR 120,000').first()).toBeVisible();
+  await expect(page.getByText(/Sales and traffic: 2026-12-11 to 2026-12-12/)).toBeVisible();
   await expect(page.getByText('iPhone 16 Pro')).toBeVisible();
   await expect(page.getByText('/product/item')).toBeVisible();
   await expect(page.getByText('iphone 16', { exact: true })).toBeVisible();
@@ -80,5 +83,7 @@ test('admin dashboard renders store analytics, GA4 funnel, and switches ranges',
   await page.getByRole('button', { name: '7D', exact: true }).click();
   await expect.poll(() => requestedRanges.includes('7d')).toBe(true);
   await expect(page.getByText('Set GA4_SERVICE_ACCOUNT_JSON')).toBeVisible();
+  await page.getByRole('button', { name: '365D', exact: true }).click();
+  await expect.poll(() => requestedRanges.includes('365d')).toBe(true);
   expect(errors).toEqual([]);
 });

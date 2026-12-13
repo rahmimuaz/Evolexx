@@ -9,7 +9,7 @@ import User from '../models/userModel.js';
 const TIMEZONE = 'Asia/Colombo';
 const GA4_SCOPE = 'https://www.googleapis.com/auth/analytics.readonly';
 const GA4_CACHE_TTL_MS = 5 * 60 * 1000;
-const RANGE_DAYS = { '7d': 7, '30d': 30, '90d': 90, all: null };
+const RANGE_DAYS = { '7d': 7, '30d': 30, '90d': 90, '365d': 365 };
 const CANCELLED_STATUSES = new Set(['declined', 'denied', 'cancelled']);
 const ga4Cache = new Map();
 
@@ -24,18 +24,18 @@ export const colomboDayKey = (value) => {
   }).format(date);
 };
 
-export const parseRange = (raw = '30d') => {
+export const parseRange = (raw = '30d', now = new Date()) => {
   const range = String(raw || '30d').toLowerCase();
   if (!Object.hasOwn(RANGE_DAYS, range)) {
-    throw Object.assign(new Error('Invalid analytics range. Use 7d, 30d, 90d, or all.'), { statusCode: 400 });
+    throw Object.assign(new Error('Invalid analytics range. Use 7d, 30d, 90d, or 365d.'), { statusCode: 400 });
   }
   const days = RANGE_DAYS[range];
-  if (!days) return { range, days: null, since: null };
-  const todayColombo = colomboDayKey(new Date());
+  const todayColombo = colomboDayKey(now);
   // Asia/Colombo is fixed UTC+05:30 with no DST.
   const todayStart = new Date(`${todayColombo}T00:00:00+05:30`);
   const since = new Date(todayStart.getTime() - (days - 1) * 86400000);
-  return { range, days, since };
+  const until = new Date(todayStart.getTime() + 86400000);
+  return { range, days, since, until, startDate: colomboDayKey(since), endDate: todayColombo };
 };
 
 const roundMoney = (value) => Math.round((Number(value) || 0) * 100) / 100;
@@ -92,12 +92,12 @@ const addProductSale = (map, item, fallbackName = 'Product') => {
   map.set(productId, existing);
 };
 
-export async function getStoreAnalytics(rangeInput = '30d') {
-  const { range, days, since } = parseRange(rangeInput);
-  const createdFilter = since ? { createdAt: { $gte: since } } : {};
-  const saleFilter = since ? { $or: [{ saleDate: { $gte: since } }, { saleDate: { $exists: false }, createdAt: { $gte: since } }] } : {};
+export async function getStoreAnalytics(rangeInput = '30d', now = new Date()) {
+  const { range, days, since, until, startDate, endDate } = parseRange(rangeInput, now);
+  const createdFilter = { createdAt: { $gte: since, $lt: until } };
+  const saleFilter = { $or: [{ saleDate: { $gte: since, $lt: until } }, { saleDate: { $exists: false }, createdAt: { $gte: since, $lt: until } }] };
 
-  const [orders, shipments, localSales, returns, products, totalUsers] = await Promise.all([
+  const [orders, shipments, localSales, returns, totalProducts, lowStockProducts, outOfStockProducts, totalUsers] = await Promise.all([
     Order.find(createdFilter)
       .select('orderNumber status paymentMethod paymentStatus isPaid isDelivered totalPrice orderItems createdAt')
       .populate('orderItems.product', 'name')
@@ -112,7 +112,9 @@ export async function getStoreAnalytics(rangeInput = '30d') {
     ReturnRequest.find(createdFilter)
       .select('status totalRefundAmount')
       .lean(),
-    Product.find().select('stock').lean(),
+    Product.countDocuments(),
+    Product.countDocuments({ stock: { $gt: 0, $lt: 5 } }),
+    Product.countDocuments({ stock: { $lte: 0 } }),
     User.countDocuments(),
   ]);
 
@@ -193,14 +195,6 @@ export async function getStoreAnalytics(rangeInput = '30d') {
     }
   }
 
-  let lowStockProducts = 0;
-  let outOfStockProducts = 0;
-  for (const product of products) {
-    const stock = Number(product.stock) || 0;
-    if (stock === 0) outOfStockProducts += 1;
-    else if (stock < 5) lowStockProducts += 1;
-  }
-
   const dailySeries = Array.from(dailyMap.values()).sort((a, b) => a.date.localeCompare(b.date));
   const topProducts = Array.from(topProductMap.values())
     .sort((a, b) => b.revenue - a.revenue || b.units - a.units)
@@ -208,9 +202,11 @@ export async function getStoreAnalytics(rangeInput = '30d') {
 
   return {
     range,
+    startDate,
+    endDate,
     timezone: TIMEZONE,
     summary: {
-      totalProducts: products.length,
+      totalProducts,
       lowStockProducts,
       outOfStockProducts,
       totalUsers,
@@ -270,7 +266,7 @@ function readGa4Credentials() {
 }
 
 export async function getGa4Analytics(rangeInput = '30d', deps = {}) {
-  const { range, days } = parseRange(rangeInput);
+  const { range, startDate, endDate } = parseRange(rangeInput, deps.now || new Date());
   const creds = deps.credentials || readGa4Credentials();
   const propertyId = creds?.propertyId || '493465239';
 
@@ -285,15 +281,14 @@ export async function getGa4Analytics(rangeInput = '30d', deps = {}) {
     return { configured: false, propertyId, error: 'GA4_SERVICE_ACCOUNT_JSON is not valid JSON.' };
   }
 
-  const cacheKey = `${propertyId}:${range}`;
+  const cacheKey = `${propertyId}:${range}:${endDate}`;
   const now = Date.now();
   const cached = !deps.skipCache && ga4Cache.get(cacheKey);
   if (cached && now - cached.at < GA4_CACHE_TTL_MS) {
     return cached.data;
   }
 
-  const startDate = days ? `${days - 1}daysAgo` : '2024-01-01';
-  const dateRanges = [{ startDate, endDate: 'today' }];
+  const dateRanges = [{ startDate, endDate }];
 
   try {
     const accessToken = deps.getAccessToken
@@ -409,9 +404,10 @@ export async function getGa4Analytics(rangeInput = '30d', deps = {}) {
 }
 
 export async function getAdminAnalyticsOverview(range = '30d', deps = {}) {
+  const now = deps.now || new Date();
   const [store, ga4] = await Promise.all([
-    getStoreAnalytics(range),
-    getGa4Analytics(range, deps),
+    getStoreAnalytics(range, now),
+    getGa4Analytics(range, { ...deps, now }),
   ]);
   return { ...store, ga4 };
 }

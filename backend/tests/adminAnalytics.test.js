@@ -17,7 +17,7 @@ const { default: ToBeShipped } = await import('../models/ToBeShipped.js');
 const { default: LocalSale } = await import('../models/LocalSale.js');
 const { default: ReturnRequest } = await import('../models/ReturnRequest.js');
 const { issueSession } = await import('../services/sessions.js');
-const { getStoreAnalytics, getGa4Analytics } = await import('../services/adminAnalytics.js');
+const { getStoreAnalytics, getGa4Analytics, parseRange } = await import('../services/adminAnalytics.js');
 
 const cookieHeader = (setCookies) => setCookies.map((c) => c.split(';')[0]).join('; ');
 const address = { fullName: 'Customer', email: 'shopper@example.com', address: '123 Street', city: 'Colombo', postalCode: '00100', phone: '0771234567' };
@@ -94,12 +94,22 @@ test('GET /api/admin/analytics requires admin authentication and validates range
   assert.equal((await request(app).get('/api/admin/analytics')).status, 401);
   assert.equal((await request(app).get('/api/admin/analytics').set('Cookie', customerCookie)).status, 401);
   assert.equal((await request(app).get('/api/admin/analytics?range=invalid').set('Cookie', adminCookie)).status, 400);
+  assert.equal((await request(app).get('/api/admin/analytics?range=all').set('Cookie', adminCookie)).status, 400);
 
   const res = await request(app).get('/api/admin/analytics?range=30d').set('Cookie', adminCookie);
   assert.equal(res.status, 200);
   assert.equal(res.body.range, '30d');
   assert.equal(res.body.summary.onlineOrders, 3);
   assert.equal(res.body.ga4.configured, false);
+});
+
+test('reporting windows use whole Asia/Colombo days and a bounded 365-day maximum', () => {
+  const window = parseRange('7d', new Date('2026-12-14T20:00:00Z'));
+  assert.equal(window.startDate, '2026-12-09');
+  assert.equal(window.endDate, '2026-12-15');
+  assert.equal(window.since.toISOString(), '2026-12-08T18:30:00.000Z');
+  assert.equal(window.until.toISOString(), '2026-12-15T18:30:00.000Z');
+  assert.equal(parseRange('365d', new Date('2026-12-14T00:00:00Z')).days, 365);
 });
 
 test('store analytics deduplicates Order/ToBeShipped and separates revenue states', async () => {
@@ -125,11 +135,14 @@ test('store analytics deduplicates Order/ToBeShipped and separates revenue state
 
 test('GA4 analytics parses batchRunReports and handles errors gracefully', async () => {
   const creds = { propertyId: '493465239', clientEmail: 'svc@test.iam.gserviceaccount.com', privateKey: 'key' };
+  let requestedRange;
   const ok = await getGa4Analytics('7d', {
     skipCache: true,
     credentials: creds,
     getAccessToken: async () => 'token',
-    fetchImpl: async () => ({
+    fetchImpl: async (_url, options) => {
+      requestedRange = JSON.parse(options.body).requests[0].dateRanges[0];
+      return ({
       ok: true,
       json: async () => ({
         reports: [
@@ -140,9 +153,12 @@ test('GA4 analytics parses batchRunReports and handles errors gracefully', async
           { rows: [{ dimensionValues: [{ value: '(not set)' }], metricValues: [{ value: '10' }] }, { dimensionValues: [{ value: 'iphone 16' }], metricValues: [{ value: '7' }] }] },
         ],
       }),
-    }),
+      });
+    },
   });
   assert.equal(ok.configured, true);
+  assert.equal(requestedRange.startDate, parseRange('7d').startDate);
+  assert.equal(requestedRange.endDate, parseRange('7d').endDate);
   assert.deepEqual(ok.overview, { activeUsers: 42, sessions: 55, pageViews: 120, purchases: 3, purchaseRevenue: 45000 });
   assert.deepEqual(ok.funnel, { view_item: 80, add_to_cart: 18, begin_checkout: 0, purchase: 3 });
   assert.deepEqual(ok.topSearches, [{ term: 'iphone 16', count: 7 }]);

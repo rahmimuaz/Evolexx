@@ -35,7 +35,7 @@ const RANGES = [
   { id: '7d', label: '7D' },
   { id: '30d', label: '30D' },
   { id: '90d', label: '90D' },
-  { id: 'all', label: 'All' },
+  { id: '365d', label: '365D' },
 ];
 
 const formatLkr = (value) =>
@@ -117,6 +117,9 @@ const AdminDashboard = () => {
         <div>
           <h1 className="page-title">Dashboard</h1>
           <p className="page-subtitle">Store operations, revenue breakdown, and GA4 traffic overview (Asia/Colombo).</p>
+          {analytics?.startDate && analytics?.endDate && (
+            <p className="page-subtitle">Sales and traffic: {analytics.startDate} to {analytics.endDate}. Inventory and customer totals show the current state.</p>
+          )}
         </div>
         <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap' }}>
           {RANGES.map((item) => (
