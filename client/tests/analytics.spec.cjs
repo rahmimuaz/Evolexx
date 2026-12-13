@@ -6,7 +6,7 @@ test.beforeAll(() => {
  const viteBin = path.join(path.dirname(require.resolve('vite/package.json')), 'bin/vite.js');
  const runBuild = (outDir, enabled) => require('node:child_process').execFileSync(process.execPath, [viteBin, 'build', '--outDir', outDir], {
   cwd: path.resolve(__dirname, '..'),
-  env: { ...process.env, VERCEL_ENV: 'production', REACT_APP_ANALYTICS_ENABLED: enabled, REACT_APP_GA_MEASUREMENT_ID: 'G-N5KYTFYYG9' },
+  env: { ...process.env, VERCEL_ENV: 'production', REACT_APP_ANALYTICS_ENABLED: enabled, REACT_APP_GA_MEASUREMENT_ID: 'G-N5KYTFYYG9', REACT_APP_CLOUDFLARE_WEB_ANALYTICS_TOKEN: 'a'.repeat(32) },
   stdio: 'pipe',
  });
  build = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'evolexx-ga4-tests-'));
@@ -28,7 +28,7 @@ const mime = { '.js':'application/javascript', '.css':'text/css', '.png':'image/
 // from client/build, not the real storefront. The Google tag is a local recorder.
 async function setup(page, options = {}) {
  const rootDir = options.rootDir || build;
- const state = { tags: 0, writes: 0, hits: [], errors: [], cart: [{ _id:'6975ca688bfcea629f5f52f2', product, quantity:1 }], ...options };
+ const state = { tags: 0, traffic: 0, writes: 0, hits: [], errors: [], cart: [{ _id:'6975ca688bfcea629f5f52f2', product, quantity:1 }], ...options };
  await page.addInitScript(() => Object.defineProperty(navigator,'webdriver',{get:()=>false}));
  await page.exposeFunction('__recordAnalytics', command => state.hits.push(command));
  page.on('pageerror', e=>state.errors.push(e.message));
@@ -37,6 +37,10 @@ async function setup(page, options = {}) {
   if (url.hostname==='www.googletagmanager.com') {
    state.tags++;
    return route.fulfill({contentType:'application/javascript',body:`(() => { const record = c => { const a=Array.from(c); if(a[0]==='event') window.__recordAnalytics(a); }; const q=window.dataLayer; q.forEach(record); const push=q.push.bind(q); q.push=function(c){record(c);return push(c);}; })();`});
+  }
+  if (url.hostname==='static.cloudflareinsights.com') {
+   state.traffic++;
+   return route.fulfill({contentType:'application/javascript',headers:{'access-control-allow-origin':'*'},body:''});
   }
   if (!['www.evolexx.lk','evolexx.lk','localhost','preview.vercel.app','admin.evolexx.lk'].includes(url.hostname)) return route.abort();
   const p=url.pathname;
@@ -66,7 +70,10 @@ async function setup(page, options = {}) {
  return state;
 }
 const named=(state,name)=>state.hits.filter(x=>x[1]===name);
-async function accept(page){await page.getByRole('button',{name:'Accept analytics',exact:true}).click();}
+async function accept(page){
+ if(!(await page.getByRole('region',{name:'Analytics cookie preferences'}).isVisible()))await page.getByRole('button',{name:'Cookie settings',exact:true}).click();
+ await page.getByRole('button',{name:'Accept analytics',exact:true}).click();
+}
 async function navigate(page,route){await page.evaluate(p=>{history.pushState({},'',p);window.dispatchEvent(new PopStateEvent('popstate'));},route);}
 async function shipping(page){for(const [id,value] of Object.entries({fullName:'Private Shopper',email:'private@example.com',phone:'0771234567',address:'Private Street',city:'Colombo',postalCode:'00100'}))await page.locator('#'+id).fill(value);}
 function privateFree(state){const text=JSON.stringify(state.hits);for(const value of ['private@example.com','Private Shopper','0771234567','Private Street','secret-token','receipt.pdf','bankTransferProof','user-session'])expect(text).not.toContain(value);}
@@ -74,7 +81,9 @@ function privateFree(state){const text=JSON.stringify(state.hits);for(const valu
 test('no tag before consent/rejection; acceptance loads once; SPA URLs are sanitized; withdrawal persists',async({page})=>{
  const state=await setup(page);
  await page.goto(origin+'/?email=private@example.com&utm_campaign=secret-token#private');
- await expect(page.getByRole('button',{name:'Accept analytics'})).toBeVisible();expect(state.tags).toBe(0);
+ await expect(page.getByRole('region',{name:'Analytics cookie preferences'})).toBeHidden();
+ await expect.poll(()=>state.traffic).toBe(1);expect(state.tags).toBe(0);
+ await page.getByRole('button',{name:'Cookie settings',exact:true}).click();
  await page.getByRole('button',{name:'Reject optional cookies'}).click();await page.reload();expect(state.tags).toBe(0);
  await page.getByRole('button',{name:'Cookie settings',exact:true}).click();await accept(page);
  await expect.poll(()=>named(state,'page_view').length).toBe(1);expect(state.tags).toBe(1);
@@ -98,6 +107,7 @@ for(const mode of ['login','register'])test(`${mode} sends one event only after 
 });
 for(const method of ['cod','bank_transfer'])test(`${method} checkout sends one placed-order purchase after success; reload does not duplicate`,async({page})=>{
  const state=await setup(page,{loggedIn:true});await page.goto(origin+'/checkout');await accept(page);await shipping(page);
+ expect(state.traffic).toBe(0);
  if(method==='bank_transfer')await page.locator('label[for="bank_transfer"]').click();
  await page.getByRole('button',{name:'Place Order',exact:true}).click();
  if(method==='bank_transfer'){
@@ -136,7 +146,8 @@ test('search reports safe terms, zero results and product selection without free
 });
 test('withdrawal propagates across tabs and mobile preference controls fit the viewport',async({page,context})=>{
  await page.setViewportSize({width:390,height:844});const state=await setup(page);await page.goto(origin+'/');
- const region=page.getByRole('region',{name:'Analytics cookie preferences'});await expect(region).toBeVisible();
+ const region=page.getByRole('region',{name:'Analytics cookie preferences'});await expect(region).toBeHidden();
+ await page.getByRole('button',{name:'Cookie settings',exact:true}).click();await expect(region).toBeVisible();
  const box=await region.boundingBox();expect(box.x).toBeGreaterThanOrEqual(0);expect(box.x+box.width).toBeLessThanOrEqual(390);await page.screenshot({path:'/tmp/evolexx-batch3-consent-mobile.png'});
  await accept(page);const other=await context.newPage();const second=await setup(other);await other.goto(origin+'/');await expect.poll(()=>second.tags).toBe(1);
  await page.getByRole('button',{name:'Cookie settings',exact:true}).click();await page.getByRole('button',{name:'Withdraw analytics consent'}).click();
@@ -155,6 +166,7 @@ test('changing product/category routes does not count stale data as a new view',
 
 test('privacy policy describes verified payment, hashing, providers and separate retention periods', async ({page}) => {
  await setup(page);await page.setViewportSize({width:390,height:844});await page.goto(origin+'/privacy-policy');
+ await page.getByRole('button',{name:'Cookie settings',exact:true}).click();
  await page.getByRole('button',{name:'Reject optional cookies'}).click();
  const content=page.locator('.legal-content');await expect(content).toBeVisible();
  await expect(content.getByRole('link',{name:'evolexxlk@gmail.com',exact:true})).toHaveAttribute('href','mailto:evolexxlk@gmail.com');

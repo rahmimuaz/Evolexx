@@ -1,13 +1,14 @@
 import React, { useEffect, useLayoutEffect, useState } from 'react';
 import { useLocation, Link } from 'react-router-dom';
-import { analytics, CONSENT_KEY } from './index';
+import { analytics, automaticTraffic, CONSENT_KEY } from './index';
 import './AnalyticsConsent.css';
 
 export default function AnalyticsConsent() {
   const active = analytics.enabled();
   const { pathname } = useLocation();
-  const [open, setOpen] = useState(() => active && !analytics.preference());
+  const [open, setOpen] = useState(false);
   const [error, setError] = useState(false);
+  useEffect(() => { automaticTraffic.start(); }, []);
   useLayoutEffect(() => { if (active) analytics.page(); }, [active, pathname]);
   useEffect(() => {
     if (!active) return undefined;
@@ -15,7 +16,7 @@ export default function AnalyticsConsent() {
       if (e.key !== CONSENT_KEY && e.key !== null) return;
       if (analytics.preference() !== 'granted') analytics.stop();
       else { analytics.page(); window.dispatchEvent(new Event('evolexx-consent')); }
-      setOpen(!analytics.preference());
+      setOpen(false);
     };
     const click = e => {
       const link = e.target.closest?.('a[href]');
@@ -42,7 +43,7 @@ export default function AnalyticsConsent() {
     <button className="analytics-settings" type="button" onClick={() => setOpen(true)}>Cookie settings</button>
     {open && <section className="analytics-consent" role="region" aria-label="Analytics cookie preferences">
       <h2>Analytics cookies</h2>
-      <p>With your permission, EVOLEXX uses Google Analytics to understand visits and shopping activity. Optional analytics is off until you accept. Shopping works either way. You can change your choice in Cookie settings. Withdrawing reloads this page to stop analytics.</p>
+      <p>With your permission, EVOLEXX uses Google Analytics to understand shopping activity. It stays off unless you accept. {automaticTraffic.enabled() && 'Cookie-free visit counts are collected separately. '}Shopping works either way. You can change your choice here; withdrawing reloads this page to stop Google Analytics.</p>
       <Link to="/privacy-policy">Privacy policy</Link>
       <div className="analytics-actions">
         <button type="button" onClick={() => choose('granted')}>Accept analytics</button>

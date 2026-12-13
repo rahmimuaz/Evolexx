@@ -8,14 +8,14 @@ const PrivacyPolicy = () => {
       <div className="legal-container">
         <div className="legal-header">
           <h1>Privacy Policy</h1>
-          <p className="last-updated">Last updated: December 11, 2026</p>
+          <p className="last-updated">Last updated: December 14, 2026</p>
         </div>
 
         <div className="legal-content">
           <section className="legal-section">
             <h2>1. Introduction</h2>
             <p>EVOLEXX ("we", "our" or "us") uses information to operate this online store, manage customer accounts and fulfil orders. This policy explains what information the website handles, why it is used and how you can contact us about it.</p>
-            <p>Optional analytics requires your separate consent. Using the website, creating an account or placing an order does not by itself grant analytics consent.</p>
+            <p>Google Analytics remains optional and requires your separate consent. Using the website, creating an account or placing an order does not by itself grant Google Analytics consent. Cookie-free public visit counts are described below.</p>
           </section>
 
           <section className="legal-section">
@@ -42,7 +42,7 @@ const PrivacyPolicy = () => {
               <li>Send verification codes, order confirmations and order-status messages.</li>
               <li>Respond to customer enquiries and resolve payment or delivery issues.</li>
               <li>Operate and secure the website and meet applicable legal obligations.</li>
-              <li>Understand website and shopping activity through optional analytics, only with your consent.</li>
+              <li>Count visits to public pages with cookie-free analytics and understand shopping activity through optional Google Analytics only with your consent.</li>
             </ul>
           </section>
 
@@ -53,6 +53,7 @@ const PrivacyPolicy = () => {
               <li><strong>Vercel and Railway:</strong> website and application hosting, including processing requests needed to use the store.</li>
               <li><strong>MongoDB Atlas:</strong> database hosting for account, cart, order and related application records.</li>
               <li><strong>Cloudinary:</strong> storage and delivery of product images and videos, and storage of uploaded bank-transfer receipts.</li>
+              <li><strong>Cloudflare:</strong> DNS services and cookie-free Web Analytics for public storefront page loads, when enabled. Cloudflare provides aggregated visit and website performance reports without setting analytics cookies.</li>
               <li><strong>Google:</strong> optional Google sign-in, website fonts, and consent-gated Google Analytics as described below. Google sign-in and font delivery are separate from optional analytics.</li>
               <li><strong>Resend:</strong> delivery of verification codes and transactional messages, which may include your email address and relevant order details.</li>
               <li><strong>Third-party courier services:</strong> we use third-party couriers to fulfil orders. We may share necessary recipient information, including the delivery name, address and telephone number, together with necessary order and COD details, with courier providers to arrange and complete delivery. Contact us for the courier used for your order.</li>
@@ -63,8 +64,9 @@ const PrivacyPolicy = () => {
           </section>
 
           <section className="legal-section">
-            <h2>5. Cookies and Optional Analytics</h2>
-            <p>Essential cookies and browser storage support sign-in, your cart and your cookie preferences. Optional Google Analytics 4 (GA4) loads only after you accept analytics cookies. Rejecting analytics does not prevent shopping.</p>
+            <h2>5. Website Analytics and Cookies</h2>
+            <p>When enabled, Cloudflare Web Analytics automatically counts loads of public storefront pages without setting analytics cookies or identifying individual visitors. It reports aggregate visits and page performance. Its beacon can process the public page path, referring site, browser and device type, and approximate country. We configure it not to measure in-app navigation or load on account, login, cart, checkout, order or other private pages. It may undercount visits because some browsers block the beacon and in-app page changes are not counted. The beacon does not collect shopping events or order details.</p>
+            <p>Essential cookies and browser storage support sign-in, your cart and your cookie preferences. Optional Google Analytics 4 (GA4) loads only after you accept it through Cookie settings; there is no automatic GA4 opt-in. Rejecting Google Analytics does not prevent shopping or disable the separate cookie-free public visit counts.</p>
             <p>With consent, analytics uses pseudonymous browser identifiers, sanitized page information, shopping events, limited device/browser categories and approximate country/region information where available. Page details are generalized and private URL information is removed. We do not send customer names, email addresses, telephone numbers, delivery addresses, passwords, authentication tokens, bank details or receipt files to GA4. Search terms and campaign values are omitted unless they match a limited approved set.</p>
             <p>Enhanced Measurement, Google Signals, user-provided data collection and advertising personalization are disabled. Granular location and device data collection is also disabled, so analytics is not configured to collect city-level location or detailed device attributes. All optional account data-sharing settings are off.</p>
             <p>Google processes IP addresses when analytics requests are received, including to derive approximate location. According to <a href="https://support.google.com/analytics/answer/2763052?hl=en" target="_blank" rel="noreferrer">Google's documentation on GA4 IP handling</a>, GA4 does not log or store IP addresses. This describes GA4; it does not mean our hosting or security services never process IP addresses.</p>
@@ -81,7 +83,7 @@ const PrivacyPolicy = () => {
           <section className="legal-section">
             <h2>7. Your Privacy Requests</h2>
             <p>You can contact us to request access to, correction of or deletion of personal information we hold about you, or to raise a concern about its use. We may need to verify your identity before acting on a request. We consider requests according to applicable law and any legitimate need to retain information for outstanding orders, disputes or legal obligations.</p>
-            <p>You can withdraw optional analytics consent at any time through Cookie settings without losing access to essential shopping functions. Contact <strong>evolexxlk@gmail.com</strong> for other privacy requests.</p>
+            <p>You can withdraw optional Google Analytics consent at any time through Cookie settings without losing access to essential shopping functions. Contact <strong>evolexxlk@gmail.com</strong> for other privacy requests.</p>
           </section>
 
           <section className="legal-section">
@@ -93,7 +95,7 @@ const PrivacyPolicy = () => {
 
           <section className="legal-section">
             <h2>9. Purchasing Eligibility and Children's Privacy</h2>
-            <p>You must be at least 18 years old to purchase from EVOLEXX. This purchasing requirement is separate from general website browsing; it does not mean that everyone who visits the website is an adult or that we do not process any information relating to children. Optional analytics still requires separate consent.</p>
+            <p>You must be at least 18 years old to purchase from EVOLEXX. This purchasing requirement is separate from general website browsing; it does not mean that everyone who visits the website is an adult or that we do not process any information relating to children. Optional Google Analytics still requires separate consent.</p>
             <p>If you are a parent or guardian and believe a child has provided personal information to this store, please contact us. We will review the circumstances and consider appropriate steps, including deletion where appropriate and consistent with applicable obligations.</p>
           </section>
 

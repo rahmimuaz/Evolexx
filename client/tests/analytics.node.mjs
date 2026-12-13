@@ -1,15 +1,35 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createAnalytics, CONSENT_KEY, itemFromProduct, safeSearch, safePage, safeCampaign } from '../src/analytics/core.mjs';
+import { createAutomaticTraffic, publicTrafficPath } from '../src/analytics/automaticTraffic.mjs';
 const product = { _id: '6975ca688bfcea629f5f52f4', name: 'iPhone 16', category: 'Electronics', details: { brand: 'Apple' }, price: 1000, email: 'secret@example.com', images: ['private'] };
 const item = itemFromProduct(product, 2);
 function fixture(overrides = {}, store = new Map()) {
   const scripts = []; let reloads = 0;
-  const win = { location: { hostname: 'www.evolexx.lk', protocol: 'https:', pathname: '/', reload: () => reloads++ }, navigator: { webdriver: false }, localStorage: { getItem: k => store.get(k) || null, setItem: (k,v) => store.set(k,v) }, document: { cookie: '', querySelector: () => null, getElementById: () => scripts[0], createElement: () => ({ remove() { this.removed = true; } }), head: { appendChild: s => scripts.push(s) } } };
+  const win = { location: { hostname: 'www.evolexx.lk', protocol: 'https:', pathname: '/', reload: () => reloads++ }, navigator: { webdriver: false }, localStorage: { getItem: k => store.get(k) || null, setItem: (k,v) => store.set(k,v) }, document: { cookie: '', querySelector: () => null, getElementById: () => scripts[0], createElement: () => ({ dataset: {}, remove() { this.removed = true; } }), head: { appendChild: s => scripts.push(s) } } };
   const analytics = createAnalytics({ win, measurementId: 'G-N5KYTFYYG9', production: true, deployment: 'production', enabled: true, ...overrides });
   return { win, scripts, analytics, store, events: () => (win.dataLayer || []).map(v => Array.from(v)).filter(v => v[0] === 'event'), reloads: () => reloads };
 }
 const order = { _id: '6975ca688bfcea629f5f52f5', orderItems: [{ product, quantity: 2, price: 1000 }], totalPrice: 2000, paymentMethod: 'cod', shippingAddress: { email: 'secret@example.com', fullName: 'Private Name' }, bankTransferProof: 'private-file' };
+test('cookie-free traffic counter loads once on approved public production pages without consent or SPA tracking', () => {
+ const f=fixture();
+ const traffic=createAutomaticTraffic({win:f.win, token:'a'.repeat(32), deployment:'production'});
+ assert.equal(traffic.start(),true);assert.equal(traffic.start(),false);
+ assert.equal(f.scripts.length,1);assert.equal(f.scripts[0].dataset.cfBeacon,JSON.stringify({token:'a'.repeat(32),spa:false}));
+ assert.equal(f.scripts[0].src,'https://static.cloudflareinsights.com/beacon.min.js');
+ assert.equal(f.analytics.preference(),null);assert.equal(f.win.gtag,undefined);
+});
+test('cookie-free counter excludes private paths, previews, admin and malformed tokens', () => {
+ for(const path of ['/login','/register','/cart','/checkout','/order/123','/invoice/123','/my-orders','/product/name@example.com'])assert.equal(publicTrafficPath(path),false);
+ for(const path of ['/','/product/iphone-16','/category/accessories'])assert.equal(publicTrafficPath(path),true);
+ for(const change of [w=>w.location.pathname='/checkout',w=>w.location.hostname='admin.evolexx.lk',w=>w.navigator.webdriver=true]){
+  const f=fixture();change(f.win);assert.equal(createAutomaticTraffic({win:f.win,token:'a'.repeat(32),deployment:'production'}).start(),false);assert.equal(f.scripts.length,0);
+ }
+ const f=fixture();assert.equal(createAutomaticTraffic({win:f.win,token:'bad',deployment:'production'}).start(),false);
+ assert.equal(createAutomaticTraffic({win:f.win,token:'a'.repeat(32),deployment:'preview'}).start(),false);
+ const privateReferrer=fixture();privateReferrer.win.document.referrer='https://www.evolexx.lk/order/private-order-id';
+ assert.equal(createAutomaticTraffic({win:privateReferrer.win,token:'a'.repeat(32),deployment:'production'}).start(),false);
+});
 test('default, rejection and interactions before consent never initialize Google', () => {
  const f=fixture(); assert.equal(f.analytics.preference(),null); f.analytics.page(); f.analytics.event('add_to_cart',{items:[item]}); f.analytics.purchase(order,201); f.analytics.consent('denied');
  assert.equal(f.scripts.length,0); assert.equal(f.win.gtag,undefined); assert.deepEqual(f.events(),[]);
