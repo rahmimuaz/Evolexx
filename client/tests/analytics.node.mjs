@@ -30,9 +30,11 @@ test('cookie-free counter excludes private paths, previews, admin and malformed 
  const privateReferrer=fixture();privateReferrer.win.document.referrer='https://www.evolexx.lk/order/private-order-id';
  assert.equal(createAutomaticTraffic({win:privateReferrer.win,token:'a'.repeat(32),deployment:'production'}).start(),false);
 });
-test('default, rejection and interactions before consent never initialize Google', () => {
- const f=fixture(); assert.equal(f.analytics.preference(),null); f.analytics.page(); f.analytics.event('add_to_cart',{items:[item]}); f.analytics.purchase(order,201); f.analytics.consent('denied');
- assert.equal(f.scripts.length,0); assert.equal(f.win.gtag,undefined); assert.deepEqual(f.events(),[]);
+test('default loads Google without clicking accept, and opt-out prevents initialization', () => {
+ const f=fixture(); assert.equal(f.analytics.preference(),null); f.analytics.page(); f.analytics.event('add_to_cart',{items:[item]});
+ assert.equal(f.scripts.length,1); assert.equal(f.events().length,2);
+ const optedOut=fixture(); optedOut.analytics.consent('denied'); optedOut.analytics.page(); optedOut.analytics.event('add_to_cart',{items:[item]}); optedOut.analytics.purchase(order,201);
+ assert.equal(optedOut.scripts.length,0); assert.equal(optedOut.win.gtag,undefined); assert.deepEqual(optedOut.events(),[]);
 });
 test('accept initializes once, denied defaults before config, no ads or automatic pageviews',()=>{
  const f=fixture(); f.analytics.consent('granted'); f.analytics.page(); f.analytics.consent('granted');
@@ -45,14 +47,14 @@ test('withdrawal disables tag, deletes GA cookies, unloads vendor code and prese
  assert.equal(f.win['ga-disable-G-N5KYTFYYG9'],true); assert.equal(f.scripts[0].removed,true); assert.equal(f.reloads(),1); assert.match(f.win.document.cookie,/Max-Age=0/); assert.equal(f.store.get('userInfo'),'essential');
  assert.equal(f.analytics.event('login',{method:'email'}),false);
 });
-test('persisted consent is honored, expires after 180 days, malformed storage fails closed',()=>{
- const f=fixture(); f.analytics.consent('granted'); const next=fixture({},f.store); next.analytics.page(); assert.equal(next.scripts.length,1);
- for(const value of ['bad',JSON.stringify({version:1,value:'granted',time:0}),JSON.stringify({version:2,value:'granted',time:Date.now()})]) {const x=fixture();x.store.set(CONSENT_KEY,value);x.analytics.page();assert.equal(x.scripts.length,0);}
+test('persisted opt-out blocks GA across sessions; expired or malformed storage resets to default',()=>{
+ const f=fixture(); f.analytics.consent('denied'); const next=fixture({},f.store); next.analytics.page(); assert.equal(next.scripts.length,0);
+ for(const value of ['bad',JSON.stringify({version:1,value:'denied',time:0}),JSON.stringify({version:2,value:'denied',time:Date.now()})]) {const x=fixture();x.store.set(CONSENT_KEY,value);assert.equal(x.analytics.preference(),null);x.analytics.page();assert.equal(x.scripts.length,1);}
 });
 for(const [name,options,change] of [
  ['development',{production:false}],['preview',{deployment:'preview'}],['activation disabled',{enabled:false}],['missing ID',{measurementId:''}],
  ['localhost',{},w=>w.location.hostname='localhost'],['preview hostname',{},w=>w.location.hostname='evolexx-preview.vercel.app'],['admin domain',{},w=>w.location.hostname='admin.evolexx.lk'],['admin path',{},w=>w.location.pathname='/admin/login'],['bot',{},w=>w.navigator.webdriver=true],
-]) test(`${name} never loads GA even with saved consent`,()=>{const f=fixture(options);change?.(f.win);f.analytics.consent('granted');assert.equal(f.scripts.length,0);});
+]) test(`${name} never loads GA by default or after consent`,()=>{const f=fixture(options);change?.(f.win);f.analytics.page();f.analytics.consent('granted');assert.equal(f.scripts.length,0);});
 test('both approved hosts work; SPA pageviews dedupe rerenders but count returning navigation',()=>{
  const f=fixture();f.win.location.hostname='evolexx.lk';f.analytics.consent('granted');f.analytics.page();f.win.location.pathname='/product/private-email@example.com';f.analytics.page();f.analytics.page();f.win.location.pathname='/';f.analytics.page();
  assert.equal(f.events().length,3);assert.equal(f.events()[1][2].page_location,'https://www.evolexx.lk/product/item');

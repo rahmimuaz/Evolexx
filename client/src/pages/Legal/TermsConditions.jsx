@@ -39,7 +39,7 @@ const TermsConditions = () => {
 
           <section className="legal-section">
             <h2>3. Account Registration and Purchasing Eligibility</h2>
-            <p>You must be at least 18 years old to purchase from EVOLEXX. This purchasing requirement is separate from general website browsing. Optional analytics requires separate consent, as explained in our <a href="/privacy-policy">Privacy Policy</a>.</p>
+            <p>You must be at least 18 years old to purchase from EVOLEXX. This purchasing requirement is separate from general website browsing. Website analytics and opt-out choices are explained in our <a href="/privacy-policy">Privacy Policy</a>.</p>
             <p>To make purchases, you may need to create an account. You agree to:</p>
             <ul>
               <li>Provide accurate and complete information during registration</li>

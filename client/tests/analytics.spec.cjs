@@ -78,35 +78,33 @@ async function navigate(page,route){await page.evaluate(p=>{history.pushState({}
 async function shipping(page){for(const [id,value] of Object.entries({fullName:'Private Shopper',email:'private@example.com',phone:'0771234567',address:'Private Street',city:'Colombo',postalCode:'00100'}))await page.locator('#'+id).fill(value);}
 function privateFree(state){const text=JSON.stringify(state.hits);for(const value of ['private@example.com','Private Shopper','0771234567','Private Street','secret-token','receipt.pdf','bankTransferProof','user-session'])expect(text).not.toContain(value);}
 
-test('no tag before consent/rejection; acceptance loads once; SPA URLs are sanitized; withdrawal persists',async({page})=>{
+test('auto-loads GA4 without clicking accept; SPA URLs are sanitized; opt-out stops tracking and persists',async({page})=>{
  const state=await setup(page);
  await page.goto(origin+'/?email=private@example.com&utm_campaign=secret-token#private');
  await expect(page.getByRole('region',{name:'Analytics cookie preferences'})).toBeHidden();
- await expect.poll(()=>state.traffic).toBe(1);expect(state.tags).toBe(0);
- await page.getByRole('button',{name:'Cookie settings',exact:true}).click();
- await page.getByRole('button',{name:'Reject optional cookies'}).click();await page.reload();expect(state.tags).toBe(0);
- await page.getByRole('button',{name:'Cookie settings',exact:true}).click();await accept(page);
+ await expect.poll(()=>state.traffic).toBe(1);
  await expect.poll(()=>named(state,'page_view').length).toBe(1);expect(state.tags).toBe(1);
  await navigate(page,'/product/fixture-phone?token=secret-token');
  await expect.poll(()=>named(state,'view_item').length).toBe(1);expect(named(state,'page_view').at(-1)[2].page_location).toBe(origin+'/product/item');
  await navigate(page,'/cart');await expect.poll(()=>named(state,'page_view').length).toBe(3);expect(state.tags).toBe(1);privateFree(state);
- await page.getByRole('button',{name:'Cookie settings',exact:true}).click();await page.getByRole('button',{name:'Withdraw analytics consent'}).click();
+ await page.getByRole('button',{name:'Cookie settings',exact:true}).click();await page.getByRole('button',{name:'Opt out of analytics'}).click();
  await expect.poll(()=>page.evaluate(k=>JSON.parse(localStorage.getItem(k)).value,consentKey)).toBe('denied');
- await page.reload();expect(state.tags).toBe(1);expect(state.errors).toEqual([]);
+ await page.waitForLoadState();await page.reload();expect(state.tags).toBe(1);
+ await accept(page);await expect.poll(()=>state.tags).toBe(2);expect(state.errors).toEqual([]);
 });
 for(const host of ['http://localhost:4173','https://preview.vercel.app','https://admin.evolexx.lk'])test(`tracking excluded at ${host}`,async({page})=>{
  const state=await setup(page);await page.goto(host+'/');await accept(page);await page.reload();expect(state.tags).toBe(0);expect(state.hits).toEqual([]);
 });
-for(const mode of ['login','register'])test(`${mode} sends one event only after email verification`,async({page})=>{
- const state=await setup(page);await page.goto(origin+'/'+mode);await accept(page);
+for(const mode of ['login','register'])test(`${mode} sends one event only after email verification without clicking accept`,async({page})=>{
+ const state=await setup(page);await page.goto(origin+'/'+mode);
  if(mode==='register'){await page.locator('form #name').fill('Private Shopper');await page.locator('#confirmPassword').fill('test-password-long');}
  await page.locator('form #email').fill('private@example.com');await page.locator('form #password').fill('test-password-long');await page.locator('form button[type=submit]').click();
  await expect(page.locator('#verification-code')).toBeVisible();expect(named(state,mode==='login'?'login':'sign_up')).toHaveLength(0);
  await page.locator('#verification-code').fill('123456');await page.locator('form button[type=submit]').click();
  await expect.poll(()=>named(state,mode==='login'?'login':'sign_up').length).toBe(1);privateFree(state);expect(state.errors).toEqual([]);
 });
-for(const method of ['cod','bank_transfer'])test(`${method} checkout sends one placed-order purchase after success; reload does not duplicate`,async({page})=>{
- const state=await setup(page,{loggedIn:true});await page.goto(origin+'/checkout');await accept(page);await shipping(page);
+for(const method of ['cod','bank_transfer'])test(`${method} checkout sends one placed-order purchase after success without clicking accept; reload does not duplicate`,async({page})=>{
+ const state=await setup(page,{loggedIn:true});await page.goto(origin+'/checkout');await shipping(page);
  expect(state.traffic).toBe(0);
  if(method==='bank_transfer')await page.locator('label[for="bank_transfer"]').click();
  await page.getByRole('button',{name:'Place Order',exact:true}).click();
@@ -118,14 +116,14 @@ for(const method of ['cod','bank_transfer'])test(`${method} checkout sends one p
  for(const event of ['begin_checkout','add_shipping_info','add_payment_info'])expect(named(state,event)).toHaveLength(1);
  await expect(page).toHaveURL(/\/order\//);await page.reload();await expect(page.getByText('Order Placed',{exact:true})).toBeVisible();expect(named(state,'purchase')).toHaveLength(1);privateFree(state);expect(state.errors).toEqual([]);
 });
-test('failed checkout and denied-consent success never send a purchase; shopping still works',async({page})=>{
- const state=await setup(page,{loggedIn:true,failOrder:true});await page.goto(origin+'/checkout');await accept(page);await shipping(page);await page.getByRole('button',{name:'Place Order',exact:true}).click();
+test('failed checkout and opted-out success never send a purchase; shopping still works',async({page})=>{
+ const state=await setup(page,{loggedIn:true,failOrder:true});await page.goto(origin+'/checkout');await shipping(page);await page.getByRole('button',{name:'Place Order',exact:true}).click();
  await expect(page.getByText('Fixture failure')).toBeVisible();expect(named(state,'purchase')).toHaveLength(0);expect(state.cart).toHaveLength(1);
- await page.getByRole('button',{name:'Cookie settings',exact:true}).click();await page.getByRole('button',{name:'Withdraw analytics consent'}).click();await page.waitForLoadState();
+ await page.getByRole('button',{name:'Cookie settings',exact:true}).click();await page.getByRole('button',{name:'Opt out of analytics'}).click();await page.waitForLoadState();
  state.failOrder=false;await shipping(page);await page.getByRole('button',{name:'Place Order',exact:true}).click();await expect(page).toHaveURL(/\/order\//);expect(state.writes).toBe(2);expect(named(state,'purchase')).toHaveLength(0);
 });
-test('cart, product clicks and custom contact events use safe payloads',async({page})=>{
- const state=await setup(page,{loggedIn:true});await page.goto(origin+'/');await accept(page);
+test('cart, product clicks and custom contact events use safe payloads without clicking accept',async({page})=>{
+ const state=await setup(page,{loggedIn:true});await page.goto(origin+'/');
  await page.locator('.product-card').first().click();await expect.poll(()=>named(state,'select_item').length).toBe(1);
  await page.getByRole('button',{name:'ADD TO CART',exact:true}).click();await expect.poll(()=>named(state,'add_to_cart').length).toBe(1);
  await navigate(page,'/cart');await expect.poll(()=>named(state,'view_cart').length).toBeGreaterThan(0);
@@ -136,26 +134,28 @@ test('cart, product clicks and custom contact events use safe payloads',async({p
  await expect.poll(()=>named(state,'whatsapp_click').length).toBe(1);expect(named(state,'contact_click')).toHaveLength(1);privateFree(state);expect(state.errors).toEqual([]);
 });
 
-test('search reports safe terms, zero results and product selection without free-text PII',async({page})=>{
- const state=await setup(page);await page.goto(origin+'/');await accept(page);
+test('search reports safe terms, zero results and product selection without free-text PII or clicking accept',async({page})=>{
+ const state=await setup(page);await page.goto(origin+'/');
  await page.getByRole('button',{name:'Open search'}).click();await page.getByPlaceholder('Search...', {exact:true}).fill('private@example.com');
  await expect.poll(()=>named(state,'view_search_results').length).toBe(1);expect(named(state,'view_search_results')[0][2]).toMatchObject({result_count:0,search_term_redacted:true});
  await page.getByPlaceholder('Search...', {exact:true}).fill('iphone 16');await expect.poll(()=>named(state,'view_search_results').length).toBe(2);
  expect(named(state,'view_search_results')[1][2].search_term).toBe('iphone 16');
  await page.locator('.search-suggestions-dropdown').getByText('Fixture phone').click();await expect.poll(()=>named(state,'select_item').length).toBe(1);expect(named(state,'select_item')[0][2].item_list_id).toBe('search');privateFree(state);
 });
-test('withdrawal propagates across tabs and mobile preference controls fit the viewport',async({page,context})=>{
+test('opt-out propagates across tabs and mobile preference controls fit the viewport',async({page,context})=>{
  await page.setViewportSize({width:390,height:844});const state=await setup(page);await page.goto(origin+'/');
  const region=page.getByRole('region',{name:'Analytics cookie preferences'});await expect(region).toBeHidden();
  await page.getByRole('button',{name:'Cookie settings',exact:true}).click();await expect(region).toBeVisible();
  const box=await region.boundingBox();expect(box.x).toBeGreaterThanOrEqual(0);expect(box.x+box.width).toBeLessThanOrEqual(390);await page.screenshot({path:'/tmp/evolexx-batch3-consent-mobile.png'});
- await accept(page);const other=await context.newPage();const second=await setup(other);await other.goto(origin+'/');await expect.poll(()=>second.tags).toBe(1);
- await page.getByRole('button',{name:'Cookie settings',exact:true}).click();await page.getByRole('button',{name:'Withdraw analytics consent'}).click();
- await expect.poll(()=>other.evaluate(k=>JSON.parse(localStorage.getItem(k)).value,consentKey)).toBe('denied');await other.reload();expect(second.tags).toBe(1);expect(state.errors).toEqual([]);await other.close();
+ await expect.poll(()=>state.tags).toBe(1);const other=await context.newPage();const second=await setup(other);await other.goto(origin+'/');await expect.poll(()=>second.tags).toBe(1);
+ await page.getByRole('button',{name:'Opt out of analytics'}).click();
+ await expect.poll(()=>other.evaluate(k=>JSON.parse(localStorage.getItem(k)).value,consentKey)).toBe('denied');
+ await expect.poll(()=>other.evaluate(()=>!!window.gtag)).toBe(false);
+ await other.reload();expect(second.tags).toBe(1);expect(state.errors).toEqual([]);await other.close();
 });
 
 test('changing product/category routes does not count stale data as a new view',async({page})=>{
- const state=await setup(page);await page.goto(origin+'/product/fixture-phone');await accept(page);
+ const state=await setup(page);await page.goto(origin+'/product/fixture-phone');
  await expect.poll(()=>named(state,'view_item').length).toBe(1);await navigate(page,'/product/fixture-phone-2');
  await expect(page.getByRole('heading',{name:'Second phone'})).toBeVisible();await expect.poll(()=>named(state,'view_item').length).toBe(2);
  expect(named(state,'view_item').map(x=>x[2].items[0].item_id)).toEqual([product._id,'6975ca688bfcea629f5f52f9']);
@@ -167,7 +167,7 @@ test('changing product/category routes does not count stale data as a new view',
 test('privacy policy describes verified payment, hashing, providers and separate retention periods', async ({page}) => {
  await setup(page);await page.setViewportSize({width:390,height:844});await page.goto(origin+'/privacy-policy');
  await page.getByRole('button',{name:'Cookie settings',exact:true}).click();
- await page.getByRole('button',{name:'Reject optional cookies'}).click();
+ await page.getByRole('button',{name:'Opt out of analytics'}).click();
  const content=page.locator('.legal-content');await expect(content).toBeVisible();
  await expect(content.getByRole('link',{name:'evolexxlk@gmail.com',exact:true})).toHaveAttribute('href','mailto:evolexxlk@gmail.com');
  for(const text of ['Cash on Delivery (COD) and Bank Transfer','salted bcrypt hash','Vercel and Railway','MongoDB Atlas','Cloudinary','Resend','Third-party courier services','country/region','two months','180 days','does not log or store IP addresses','at least 18 years old to purchase','separate from general website browsing','433/1, Kandy Road, Beligammana, Mawanella, Sri Lanka','+94 75 603 1924'])await expect(content).toContainText(text);
@@ -175,15 +175,15 @@ test('privacy policy describes verified payment, hashing, providers and separate
  await expect(content.getByRole('link',{name:'how Google uses information from sites and apps that use its services'})).toHaveAttribute('href','https://policies.google.com/technologies/partner-sites');
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
 });
-test('withdrawal deletes actual browser GA cookies without removing the essential session cookie', async ({page,context}) => {
- await setup(page);await page.goto(origin+'/');await accept(page);
+test('opt-out deletes actual browser GA cookies without removing the essential session cookie', async ({page,context}) => {
+ const state=await setup(page);await page.goto(origin+'/');await expect.poll(()=>state.tags).toBe(1);
  // Seed browser cookies to test our deletion code, not to simulate Google expiry behavior.
  await context.addCookies([
   {name:'_ga',value:'fixture',domain:'.evolexx.lk',path:'/',secure:true,expires:Math.floor(Date.now()/1000)+180*86400},
   {name:'_ga_N5KYTFYYG9',value:'fixture',domain:'.evolexx.lk',path:'/',secure:true,expires:Math.floor(Date.now()/1000)+180*86400},
   {name:'essential_fixture',value:'session',url:origin,secure:true,httpOnly:true},
  ]);
- await page.getByRole('button',{name:'Cookie settings',exact:true}).click();await page.getByRole('button',{name:'Withdraw analytics consent'}).click();
+ await page.getByRole('button',{name:'Cookie settings',exact:true}).click();await page.getByRole('button',{name:'Opt out of analytics'}).click();
  await expect.poll(async()=> (await context.cookies(origin)).filter(c=>c.name.startsWith('_ga')).length).toBe(0);
  expect((await context.cookies(origin)).some(c=>c.name==='essential_fixture')).toBe(true);
 });
@@ -191,10 +191,10 @@ test('withdrawal deletes actual browser GA cookies without removing the essentia
 test('terms match purchasing eligibility, implemented payments and confirmed address', async ({page}) => {
  const state=await setup(page);await page.setViewportSize({width:390,height:844});await page.goto(origin+'/terms');
  const content=page.locator('.legal-content');await expect(content).toBeVisible();
- for(const text of ['at least 18 years old to purchase','separate from general website browsing','Optional analytics requires separate consent','Cash on Delivery (COD)','Bank Transfer','Payment remains subject to verification','433/1, Kandy Road, Beligammana, Mawanella, Sri Lanka'])await expect(content).toContainText(text);
+ for(const text of ['at least 18 years old to purchase','separate from general website browsing','Website analytics and opt-out choices are explained','Cash on Delivery (COD)','Bank Transfer','Payment remains subject to verification','433/1, Kandy Road, Beligammana, Mawanella, Sri Lanka'])await expect(content).toContainText(text);
  for(const text of ['Credit and Debit Cards','Visa','MasterCard','American Express','credit card information'])await expect(content).not.toContainText(text);
  await expect(content.getByRole('link',{name:'Privacy Policy',exact:true})).toHaveAttribute('href','/privacy-policy');
- expect(state.tags).toBe(0);expect(state.errors).toEqual([]);
+ await expect.poll(()=>state.tags).toBe(1);expect(state.errors).toEqual([]);
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
 });
 
@@ -210,7 +210,7 @@ test('contact page uses confirmed details and does not pretend to submit message
  await expect(content.locator('form, input, textarea, button[type="submit"]')).toHaveCount(0);
  await expect(content.getByRole('link',{name:'Email EVOLEXX',exact:true})).toHaveAttribute('href','mailto:evolexxlk@gmail.com');
  await expect(content.getByRole('link',{name:'Call EVOLEXX',exact:true})).toHaveAttribute('href','tel:+94756031924');
- expect(writes).toEqual([]);expect(state.tags).toBe(0);expect(state.errors).toEqual([]);
+ await expect.poll(()=>state.tags).toBe(1);expect(writes).toEqual([]);expect(state.errors).toEqual([]);
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
 });
 test('refund policy reflects approved payout methods, verification and processing target', async ({page}) => {
@@ -218,7 +218,7 @@ test('refund policy reflects approved payout methods, verification and processin
  const content=page.locator('.legal-content');
  for(const text of ['Cash on Delivery (COD) and Bank Transfer','Refunds are made by bank transfer',"verified original payer's bank account",'order ID and proof of purchase','inspect the product where applicable','7–10 working days after approval','subject to applicable consumer protection requirements','securely request only the bank details necessary','Nothing in this policy limits your rights','433/1, Kandy Road, Beligammana, Mawanella, Sri Lanka','14 days','48 hours'])await expect(content).toContainText(text);
  for(const text of ['Credit/Debit Card','same payment method','Return Authorization Number','7-10 business days','5-7 business days'])await expect(content).not.toContainText(text);
- expect(state.errors).toEqual([]);expect(state.tags).toBe(0);
+ await expect.poll(()=>state.tags).toBe(1);expect(state.errors).toEqual([]);
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
 });
 test('disabled analytics build hides consent banner and cookie settings across storefront pages', async ({page}) => {

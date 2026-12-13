@@ -14,7 +14,7 @@ export default function AnalyticsConsent() {
     if (!active) return undefined;
     const storage = e => {
       if (e.key !== CONSENT_KEY && e.key !== null) return;
-      if (analytics.preference() !== 'granted') analytics.stop();
+      if (analytics.preference() === 'denied') analytics.stop();
       else { analytics.page(); window.dispatchEvent(new Event('evolexx-consent')); }
       setOpen(false);
     };
@@ -43,14 +43,14 @@ export default function AnalyticsConsent() {
     <button className="analytics-settings" type="button" onClick={() => setOpen(true)}>Cookie settings</button>
     {open && <section className="analytics-consent" role="region" aria-label="Analytics cookie preferences">
       <h2>Analytics cookies</h2>
-      <p>With your permission, EVOLEXX uses Google Analytics to understand shopping activity. It stays off unless you accept. {automaticTraffic.enabled() && 'Cookie-free visit counts are collected separately. '}Shopping works either way. You can change your choice here; withdrawing reloads this page to stop Google Analytics.</p>
+      <p>EVOLEXX uses Google Analytics to understand visits and shopping activity unless you opt out here. {automaticTraffic.enabled() && 'Cookie-free visit counts are collected separately. '}Shopping works either way. You can opt out or re-enable Google Analytics at any time; opting out reloads this page to stop Google Analytics.</p>
       <Link to="/privacy-policy">Privacy policy</Link>
       <div className="analytics-actions">
         <button type="button" onClick={() => choose('granted')}>Accept analytics</button>
-        <button type="button" onClick={() => choose('denied')}>{analytics.preference() === 'granted' ? 'Withdraw analytics consent' : 'Reject optional cookies'}</button>
-        {analytics.preference() && <button type="button" onClick={() => setOpen(false)}>Close</button>}
+        <button type="button" onClick={() => choose('denied')}>Opt out of analytics</button>
+        <button type="button" onClick={() => setOpen(false)}>Close</button>
       </div>
-      {error && <p role="alert">Your browser could not save this choice. Withdrawal still stops analytics on this page. Please allow preference storage to remember your choice on future visits.</p>}
+      {error && <p role="alert">Your browser could not save this choice. Opting out still stops analytics on this page. Please allow preference storage to remember your choice on future visits.</p>}
     </section>}
   </>;
 }

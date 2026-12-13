@@ -15,7 +15,7 @@ const PrivacyPolicy = () => {
           <section className="legal-section">
             <h2>1. Introduction</h2>
             <p>EVOLEXX ("we", "our" or "us") uses information to operate this online store, manage customer accounts and fulfil orders. This policy explains what information the website handles, why it is used and how you can contact us about it.</p>
-            <p>Google Analytics remains optional and requires your separate consent. Using the website, creating an account or placing an order does not by itself grant Google Analytics consent. Cookie-free public visit counts are described below.</p>
+            <p>You can opt out of Google Analytics at any time using Cookie settings at the bottom of any page. Cookie-free public visit counts are described below.</p>
           </section>
 
           <section className="legal-section">
@@ -31,7 +31,7 @@ const PrivacyPolicy = () => {
             </ul>
             <p>The current website checkout does not collect credit card numbers or card security codes.</p>
             <h3>Technical Information</h3>
-            <p>Our website and service providers process technical information, such as IP addresses, request information and browser information, to deliver the website, maintain sessions and protect against misuse. Optional analytics is described separately below.</p>
+            <p>Our website and service providers process technical information, such as IP addresses, request information and browser information, to deliver the website, maintain sessions and protect against misuse. Website analytics is described separately below.</p>
           </section>
 
           <section className="legal-section">
@@ -42,7 +42,7 @@ const PrivacyPolicy = () => {
               <li>Send verification codes, order confirmations and order-status messages.</li>
               <li>Respond to customer enquiries and resolve payment or delivery issues.</li>
               <li>Operate and secure the website and meet applicable legal obligations.</li>
-              <li>Count visits to public pages with cookie-free analytics and understand shopping activity through optional Google Analytics only with your consent.</li>
+              <li>Count visits to public pages with cookie-free analytics and understand visits and shopping activity through Google Analytics unless you opt out.</li>
             </ul>
           </section>
 
@@ -54,7 +54,7 @@ const PrivacyPolicy = () => {
               <li><strong>MongoDB Atlas:</strong> database hosting for account, cart, order and related application records.</li>
               <li><strong>Cloudinary:</strong> storage and delivery of product images and videos, and storage of uploaded bank-transfer receipts.</li>
               <li><strong>Cloudflare:</strong> DNS services and cookie-free Web Analytics for public storefront page loads, when enabled. Cloudflare provides aggregated visit and website performance reports without setting analytics cookies.</li>
-              <li><strong>Google:</strong> optional Google sign-in, website fonts, and consent-gated Google Analytics as described below. Google sign-in and font delivery are separate from optional analytics.</li>
+              <li><strong>Google:</strong> optional Google sign-in, website fonts, and Google Analytics (with opt-out control) as described below. Google sign-in and font delivery are separate from website analytics.</li>
               <li><strong>Resend:</strong> delivery of verification codes and transactional messages, which may include your email address and relevant order details.</li>
               <li><strong>Third-party courier services:</strong> we use third-party couriers to fulfil orders. We may share necessary recipient information, including the delivery name, address and telephone number, together with necessary order and COD details, with courier providers to arrange and complete delivery. Contact us for the courier used for your order.</li>
               <li><strong>WhatsApp (Meta):</strong> if you choose a WhatsApp contact link, you leave the website to use WhatsApp. Information you send there is also handled under WhatsApp's terms and privacy policy.</li>
@@ -66,12 +66,12 @@ const PrivacyPolicy = () => {
           <section className="legal-section">
             <h2>5. Website Analytics and Cookies</h2>
             <p>When enabled, Cloudflare Web Analytics automatically counts loads of public storefront pages without setting analytics cookies or identifying individual visitors. It reports aggregate visits and page performance. Its beacon can process the public page path, referring site, browser and device type, and approximate country. We configure it not to measure in-app navigation or load on account, login, cart, checkout, order or other private pages. It may undercount visits because some browsers block the beacon and in-app page changes are not counted. The beacon does not collect shopping events or order details.</p>
-            <p>Essential cookies and browser storage support sign-in, your cart and your cookie preferences. Optional Google Analytics 4 (GA4) loads only after you accept it through Cookie settings; there is no automatic GA4 opt-in. Rejecting Google Analytics does not prevent shopping or disable the separate cookie-free public visit counts.</p>
-            <p>With consent, analytics uses pseudonymous browser identifiers, sanitized page information, shopping events, limited device/browser categories and approximate country/region information where available. Page details are generalized and private URL information is removed. We do not send customer names, email addresses, telephone numbers, delivery addresses, passwords, authentication tokens, bank details or receipt files to GA4. Search terms and campaign values are omitted unless they match a limited approved set.</p>
+            <p>Essential cookies and browser storage support sign-in, your cart and your analytics preferences. Google Analytics 4 (GA4) loads automatically on public and shopping pages unless you opt out through Cookie settings. Opting out of Google Analytics does not prevent shopping or disable the separate cookie-free public visit counts.</p>
+            <p>Unless you opt out, GA4 uses pseudonymous browser identifiers, sanitized page information, shopping events, limited device/browser categories and approximate country/region information where available. Page details are generalized and private URL information is removed. We do not send customer names, email addresses, telephone numbers, delivery addresses, passwords, authentication tokens, bank details or receipt files to GA4. Search terms and campaign values are omitted unless they match a limited approved set.</p>
             <p>Enhanced Measurement, Google Signals, user-provided data collection and advertising personalization are disabled. Granular location and device data collection is also disabled, so analytics is not configured to collect city-level location or detailed device attributes. All optional account data-sharing settings are off.</p>
             <p>Google processes IP addresses when analytics requests are received, including to derive approximate location. According to <a href="https://support.google.com/analytics/answer/2763052?hl=en" target="_blank" rel="noreferrer">Google's documentation on GA4 IP handling</a>, GA4 does not log or store IP addresses. This describes GA4; it does not mean our hosting or security services never process IP addresses.</p>
-            <p>Use Cookie settings at the bottom of any page to accept, reject or withdraw analytics consent. Your browser preference is valid for 180 days from your most recent choice; ordinary browsing does not renew that period. We configure GA4 cookies with a 180-day lifetime and automatic expiry renewal on page loads disabled. Browser restrictions or clearing your cookies may shorten their lifetime. Browser preferences and cookies are separate from Google's data-retention settings below.</p>
-            <p>Withdrawal disables analytics, removes this site's GA4 cookies and reloads the page to stop the tag; unsaved form entries may be lost. It does not erase information already received by Google. Consent and order-event deduplication are stored in this browser. Purchase analytics records the merchandise value of orders placed, rather than confirmed payment or delivered revenue; delivery charges are reported separately where available.</p>
+            <p>Use Cookie settings at the bottom of any page to opt out of or re-enable Google Analytics. Your browser preference is valid for 180 days from your most recent choice; ordinary browsing does not renew that period. We configure GA4 cookies with a 180-day lifetime and automatic expiry renewal on page loads disabled. Browser restrictions or clearing your cookies may shorten their lifetime. Browser preferences and cookies are separate from Google's data-retention settings below.</p>
+            <p>Opting out disables analytics, removes this site's GA4 cookies and reloads the page to stop the tag; unsaved form entries may be lost. It does not erase information already received by Google. Analytics opt-out preferences and order-event deduplication are stored in this browser. Purchase analytics records the merchandise value of orders placed, rather than confirmed payment or delivered revenue; delivery charges are reported separately where available.</p>
             <p>Google may process analytics information outside Sri Lanka. Read <a href="https://policies.google.com/privacy" target="_blank" rel="noreferrer">Google's privacy policy</a> and <a href="https://policies.google.com/technologies/partner-sites" target="_blank" rel="noreferrer">how Google uses information from sites and apps that use its services</a>.</p>
           </section>
 
@@ -83,25 +83,25 @@ const PrivacyPolicy = () => {
           <section className="legal-section">
             <h2>7. Your Privacy Requests</h2>
             <p>You can contact us to request access to, correction of or deletion of personal information we hold about you, or to raise a concern about its use. We may need to verify your identity before acting on a request. We consider requests according to applicable law and any legitimate need to retain information for outstanding orders, disputes or legal obligations.</p>
-            <p>You can withdraw optional Google Analytics consent at any time through Cookie settings without losing access to essential shopping functions. Contact <strong>evolexxlk@gmail.com</strong> for other privacy requests.</p>
+            <p>You can opt out of Google Analytics at any time through Cookie settings without losing access to essential shopping functions. Contact <strong>evolexxlk@gmail.com</strong> for other privacy requests.</p>
           </section>
 
           <section className="legal-section">
             <h2>8. Data Retention</h2>
             <p>We retain account, order, delivery, payment-receipt and support information for as long as needed to operate accounts, fulfil orders, resolve queries or disputes, maintain necessary business records and meet applicable legal obligations. The appropriate period depends on the information and its purpose.</p>
             <p>GA4 event data and user data retention are each configured to two months. Resetting retention on new activity is disabled. Google applies deletion through its retention processes. These settings do not affect standard aggregated reports, which may remain available beyond two months, as explained in <a href="https://support.google.com/analytics/answer/7667196" target="_blank" rel="noreferrer">Google's data-retention documentation</a>.</p>
-            <p>The two-month Google-side retention settings are distinct from the 180-day validity of your browser consent preference and the configured GA4 cookie lifetime. Withdrawing consent stops future analytics collection; requests about previously collected information can be sent to us.</p>
+            <p>The two-month Google-side retention settings are distinct from the 180-day validity of your browser analytics preference and the configured GA4 cookie lifetime. Opting out stops future analytics collection; requests about previously collected information can be sent to us.</p>
           </section>
 
           <section className="legal-section">
             <h2>9. Purchasing Eligibility and Children's Privacy</h2>
-            <p>You must be at least 18 years old to purchase from EVOLEXX. This purchasing requirement is separate from general website browsing; it does not mean that everyone who visits the website is an adult or that we do not process any information relating to children. Optional Google Analytics still requires separate consent.</p>
+            <p>You must be at least 18 years old to purchase from EVOLEXX. This purchasing requirement is separate from general website browsing; it does not mean that everyone who visits the website is an adult or that we do not process any information relating to children. You can opt out of Google Analytics at any time in Cookie settings.</p>
             <p>If you are a parent or guardian and believe a child has provided personal information to this store, please contact us. We will review the circumstances and consider appropriate steps, including deletion where appropriate and consistent with applicable obligations.</p>
           </section>
 
           <section className="legal-section">
             <h2>10. Changes to This Policy</h2>
-            <p>We may update this policy to reflect changes to the website or how information is handled. Updates will appear on this page with a revised date. Continued website use does not grant optional analytics consent or replace your separate analytics choice.</p>
+            <p>We may update this policy to reflect changes to the website or how information is handled. Updates will appear on this page with a revised date.</p>
           </section>
 
           <section className="legal-section">

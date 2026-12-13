@@ -69,7 +69,7 @@ export function createAnalytics({ win, measurementId = '', production = false, d
     } catch { /* Missing/blocked storage means denied. */ }
     return null;
   };
-  const allowed = () => !revoked && supported() && preference() === 'granted' && safePage(win.location.pathname) !== null && !win.navigator.webdriver;
+  const allowed = () => !revoked && supported() && preference() !== 'denied' && safePage(win.location.pathname) !== null && !win.navigator.webdriver;
   const pageFields = () => ({ page_location: `https://www.evolexx.lk${safePage(win.location.pathname) || '/private'}`, page_title: `EVOLEXX ${safePage(win.location.pathname) || '/private'}`, page_referrer: '' });
   const gtag = (...args) => win.gtag(...args);
   const start = () => {
