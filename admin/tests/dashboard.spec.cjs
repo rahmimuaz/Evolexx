@@ -76,6 +76,10 @@ test('admin dashboard renders store analytics, GA4 funnel, and switches ranges',
   await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible();
   await expect(page.getByText('LKR 120,000').first()).toBeVisible();
   await expect(page.getByText(/Sales and traffic: 2026-12-11 to 2026-12-12/)).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Traffic & shopping activity' })).toBeVisible();
+  await expect(page.getByText('Active visitors')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Shopping activity', exact: true })).toBeVisible();
+  await expect(page.getByText('These are action counts, not a count of unique people moving through each step.')).toBeVisible();
   await expect(page.getByText('iPhone 16 Pro')).toBeVisible();
   await expect(page.getByText('/product/item')).toBeVisible();
   await expect(page.getByText('iphone 16', { exact: true })).toBeVisible();
@@ -86,4 +90,34 @@ test('admin dashboard renders store analytics, GA4 funnel, and switches ranges',
   await page.getByRole('button', { name: '365D', exact: true }).click();
   await expect.poll(() => requestedRanges.includes('365d')).toBe(true);
   expect(errors).toEqual([]);
+});
+
+test('GA4 activity remains readable with small counts and no orders', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('authToken', 'admin-session'));
+  await page.route('**/api/**', (route) => {
+    const url = new URL(route.request().url());
+    if (url.pathname.endsWith('/verify-token')) {
+      return route.fulfill({ json: { user: { id: 'a1', role: 'super_admin', username: 'owner' } } });
+    }
+    if (url.pathname.endsWith('/admin/analytics')) {
+      const data = sampleAnalytics('30d');
+      data.ga4.overview = { activeUsers: 4, sessions: 5, pageViews: 13, purchases: 0, purchaseRevenue: 0 };
+      data.ga4.funnel = { view_item: 4, add_to_cart: 2, begin_checkout: 2, purchase: 0 };
+      data.ga4.topChannels = [{ source: '(not set)', medium: '(not set)', sessions: 5 }];
+      data.ga4.topSearches = [];
+      return route.fulfill({ json: data });
+    }
+    return route.fulfill({ json: [] });
+  });
+
+  await page.goto('/');
+  const panel = page.locator('.ga4-panel');
+  await expect(panel.getByText('Orders tracked by GA4')).toBeVisible();
+  await expect(panel.getByText('Unattributed', { exact: true })).toBeVisible();
+  await expect(panel.getByText('No search terms recorded in this period.')).toBeVisible();
+  await expect(panel.locator('.ga4-funnel-step')).toHaveCount(4);
+  await expect(panel.locator('.ga4-funnel-step').last()).toContainText('0');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(panel).toBeVisible();
+  expect(await panel.evaluate((element) => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
 });

@@ -1,0 +1,351 @@
+.ga4-panel {
+  margin-top: 1.25rem;
+}
+
+.ga4-panel-header {
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.ga4-panel-heading {
+  display: flex;
+  align-items: center;
+  gap: 0.875rem;
+  min-width: 0;
+}
+
+.ga4-panel-icon {
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  flex: none;
+  border-radius: 0.875rem;
+  background: #eff6ff;
+  color: #2563eb;
+  font-size: 1.25rem;
+}
+
+.ga4-eyebrow {
+  display: block;
+  margin-bottom: 0.2rem;
+  color: #64748b;
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.ga4-panel-subtitle,
+.ga4-section-heading p,
+.ga4-funnel-note,
+.ga4-card-note,
+.ga4-privacy-note {
+  color: #64748b;
+  font-size: 0.8rem;
+  line-height: 1.5;
+}
+
+.ga4-panel-subtitle {
+  margin: 0.3rem 0 0;
+}
+
+.ga4-date-range {
+  padding: 0.45rem 0.7rem;
+  border: 1px solid #e2e8f0;
+  border-radius: 0.6rem;
+  background: #f8fafc;
+  color: #475569;
+  font-size: 0.75rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.ga4-status {
+  margin: 0;
+  padding: 1rem;
+  border-radius: 0.75rem;
+  background: #f8fafc;
+  color: #475569;
+}
+
+.ga4-status-error {
+  background: #fef2f2;
+  color: #991b1b;
+}
+
+.ga4-kpis {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.875rem;
+  margin-bottom: 1.125rem;
+}
+
+.ga4-kpi {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 1rem 1.125rem;
+  border: 1px solid #e2e8f0;
+  border-radius: 0.875rem;
+  background: #fff;
+}
+
+.ga4-kpi-orders {
+  border-color: #bfdbfe;
+  background: #f8fbff;
+}
+
+.ga4-kpi-label {
+  color: #475569;
+  font-size: 0.76rem;
+  font-weight: 650;
+}
+
+.ga4-kpi-value {
+  margin: 0.55rem 0 0.4rem;
+  color: #0f172a;
+  font-size: clamp(1.6rem, 2.5vw, 2rem);
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.ga4-kpi-hint {
+  color: #64748b;
+  font-size: 0.73rem;
+  line-height: 1.35;
+}
+
+.ga4-section-card {
+  min-width: 0;
+  padding: 1.25rem;
+  border: 1px solid #e2e8f0;
+  border-radius: 0.9rem;
+  background: #fff;
+}
+
+.ga4-shopping-card {
+  margin-bottom: 1rem;
+  background: #fcfdff;
+}
+
+.ga4-section-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 0.75rem;
+  margin-bottom: 1.125rem;
+}
+
+.ga4-section-heading h3 {
+  margin: 0;
+  color: #0f172a;
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+.ga4-section-heading p {
+  margin: 0.25rem 0 0;
+}
+
+.ga4-section-tag {
+  flex: none;
+  padding: 0.35rem 0.55rem;
+  border-radius: 999px;
+  background: #eff6ff;
+  color: #1d4ed8;
+  font-size: 0.7rem;
+  font-weight: 700;
+}
+
+.ga4-funnel-steps {
+  display: grid;
+  gap: 1rem;
+}
+
+.ga4-funnel-step {
+  display: flex;
+  gap: 0.875rem;
+  align-items: flex-start;
+}
+
+.ga4-step-number {
+  display: grid;
+  place-items: center;
+  width: 1.85rem;
+  height: 1.85rem;
+  flex: none;
+  border-radius: 0.55rem;
+  background: #e2e8f0;
+  color: #334155;
+  font-size: 0.75rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.ga4-step-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.ga4-step-labels {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  align-items: center;
+  margin-bottom: 0.45rem;
+}
+
+.ga4-step-labels strong,
+.ga4-step-labels span {
+  display: block;
+}
+
+.ga4-step-labels strong {
+  color: #0f172a;
+  font-size: 0.84rem;
+}
+
+.ga4-step-labels span {
+  margin-top: 0.1rem;
+  color: #64748b;
+  font-size: 0.72rem;
+}
+
+.ga4-step-labels .ga4-step-count {
+  flex: none;
+  font-size: 1rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.ga4-step-track {
+  height: 0.55rem;
+  overflow: hidden;
+  border-radius: 999px;
+  background: #e9eef5;
+}
+
+.ga4-step-fill {
+  height: 100%;
+  border-radius: inherit;
+  background: #334155;
+}
+
+.ga4-step-fill-add_to_cart {
+  background: #3b82f6;
+}
+
+.ga4-step-fill-begin_checkout {
+  background: #6366f1;
+}
+
+.ga4-step-fill-purchase {
+  background: #16a34a;
+}
+
+.ga4-funnel-note {
+  margin: 1.1rem 0 0;
+  padding-top: 0.9rem;
+  border-top: 1px solid #e2e8f0;
+}
+
+.ga4-breakdown-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+}
+
+.ga4-search-card {
+  grid-column: 1 / -1;
+}
+
+.ga4-list {
+  display: grid;
+}
+
+.ga4-search-list {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 1.25rem;
+}
+
+.ga4-list-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  min-width: 0;
+  padding: 0.65rem 0;
+  border-top: 1px solid #edf2f7;
+  color: #334155;
+  font-size: 0.8rem;
+}
+
+.ga4-list-label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.ga4-list-value {
+  flex: none;
+  color: #0f172a;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.ga4-list-value small {
+  color: #64748b;
+  font-size: 0.7rem;
+  font-weight: 500;
+}
+
+.ga4-empty {
+  margin: 0;
+  padding: 0.75rem 0;
+  color: #64748b;
+  font-size: 0.8rem;
+}
+
+.ga4-card-note {
+  margin: 0.5rem 0 0;
+}
+
+.ga4-privacy-note {
+  margin: 1rem 0 0;
+}
+
+@media (max-width: 900px) {
+  .ga4-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 700px) {
+  .ga4-breakdown-grid,
+  .ga4-search-list {
+    grid-template-columns: 1fr;
+  }
+
+  .ga4-search-card {
+    grid-column: auto;
+  }
+}
+
+@media (max-width: 480px) {
+  .ga4-kpis {
+    grid-template-columns: 1fr;
+  }
+
+  .ga4-panel-icon {
+    width: 2.4rem;
+    height: 2.4rem;
+  }
+
+  .ga4-section-card {
+    padding: 1rem;
+  }
+
+  .ga4-date-range {
+    white-space: normal;
+  }
+}

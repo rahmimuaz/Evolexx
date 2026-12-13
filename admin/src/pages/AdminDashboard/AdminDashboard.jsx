@@ -1,9 +1,8 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Bar, Line } from 'react-chartjs-2';
+import { Line } from 'react-chartjs-2';
 import {
   Chart as ChartJS,
-  BarElement,
   LineElement,
   CategoryScale,
   LinearScale,
@@ -28,8 +27,9 @@ import {
   faGlobe,
 } from '@fortawesome/free-solid-svg-icons';
 import api from '../../utils/api';
+import './AdminDashboard.css';
 
-ChartJS.register(BarElement, LineElement, CategoryScale, LinearScale, PointElement, Tooltip, Legend, Filler);
+ChartJS.register(LineElement, CategoryScale, LinearScale, PointElement, Tooltip, Legend, Filler);
 
 const RANGES = [
   { id: '7d', label: '7D' },
@@ -86,6 +86,13 @@ const AdminDashboard = () => {
   const dailySeries = Array.isArray(analytics?.dailySeries) ? analytics.dailySeries : [];
   const topProducts = Array.isArray(analytics?.topProducts) ? analytics.topProducts : [];
   const ga4 = analytics?.ga4 || null;
+  const shoppingSteps = [
+    { key: 'view_item', label: 'Product views', description: 'A product page was opened' },
+    { key: 'add_to_cart', label: 'Added to cart', description: 'An item was added to a cart' },
+    { key: 'begin_checkout', label: 'Checkout started', description: 'The checkout process was opened' },
+    { key: 'purchase', label: 'Orders placed', description: 'An order was submitted successfully' },
+  ].map((step) => ({ ...step, count: Math.max(0, Number(ga4?.funnel?.[step.key]) || 0) }));
+  const maxShoppingEvents = Math.max(0, ...shoppingSteps.map((step) => step.count));
 
   if (loading && !analytics) {
     return (
@@ -351,110 +358,149 @@ const AdminDashboard = () => {
         </div>
       </div>
 
-      {/* GA4 Traffic & Conversion Funnel */}
-      <div className="admin-card" style={{ marginTop: '1.25rem' }}>
-        <div className="admin-card-header">
-          <h2 className="admin-card-title">
-            <FontAwesomeIcon icon={faGlobe} style={{ marginRight: '0.5rem' }} />
-            GA4 Website Traffic & Funnel (Property {ga4?.propertyId || '493465239'})
-          </h2>
+      {/* Consented GA4 activity. Event counts are not unique-person funnel steps. */}
+      <section className="admin-card ga4-panel" aria-labelledby="ga4-panel-title">
+        <div className="admin-card-header ga4-panel-header">
+          <div className="ga4-panel-heading">
+            <span className="ga4-panel-icon" aria-hidden="true"><FontAwesomeIcon icon={faGlobe} /></span>
+            <div>
+              <span className="ga4-eyebrow">Website analytics</span>
+              <h2 className="admin-card-title" id="ga4-panel-title">Traffic & shopping activity</h2>
+              <p className="ga4-panel-subtitle">Google Analytics 4 · Property {ga4?.propertyId || '493465239'}</p>
+            </div>
+          </div>
+          {analytics?.startDate && analytics?.endDate && (
+            <span className="ga4-date-range">{analytics.startDate} – {analytics.endDate}</span>
+          )}
         </div>
         <div className="admin-card-body">
           {!ga4?.configured ? (
-            <p className="page-subtitle">
-              {ga4?.message || 'GA4 Data API is not configured yet. Add GA4_SERVICE_ACCOUNT_JSON to the backend environment to load live traffic and funnel metrics.'}
+            <p className="ga4-status">
+              {ga4?.message || 'GA4 Data API is not configured yet. Add GA4_SERVICE_ACCOUNT_JSON to the backend environment to load live traffic and shopping activity.'}
             </p>
           ) : ga4.error ? (
-            <p className="page-subtitle" style={{ color: '#991b1b' }}>{ga4.error}</p>
+            <p className="ga4-status ga4-status-error" role="alert">{ga4.error}</p>
           ) : (
             <>
-              <div className="stats-grid" style={{ marginBottom: '1.25rem' }}>
-                <div className="stat-card">
-                  <div className="stat-card-title">Active Users</div>
-                  <div className="stat-card-value">{formatNumber(ga4.overview?.activeUsers)}</div>
+              <div className="ga4-kpis">
+                <div className="ga4-kpi">
+                  <span className="ga4-kpi-label">Active visitors</span>
+                  <strong className="ga4-kpi-value">{formatNumber(ga4.overview?.activeUsers)}</strong>
+                  <span className="ga4-kpi-hint">People active during this period</span>
                 </div>
-                <div className="stat-card">
-                  <div className="stat-card-title">Sessions</div>
-                  <div className="stat-card-value">{formatNumber(ga4.overview?.sessions)}</div>
+                <div className="ga4-kpi">
+                  <span className="ga4-kpi-label">Visits</span>
+                  <strong className="ga4-kpi-value">{formatNumber(ga4.overview?.sessions)}</strong>
+                  <span className="ga4-kpi-hint">Sessions, including repeat visits</span>
                 </div>
-                <div className="stat-card">
-                  <div className="stat-card-title">Page Views</div>
-                  <div className="stat-card-value">{formatNumber(ga4.overview?.pageViews)}</div>
+                <div className="ga4-kpi">
+                  <span className="ga4-kpi-label">Pages viewed</span>
+                  <strong className="ga4-kpi-value">{formatNumber(ga4.overview?.pageViews)}</strong>
+                  <span className="ga4-kpi-hint">Repeat views are included</span>
                 </div>
-                <div className="stat-card">
-                  <div className="stat-card-title">GA4 Purchases</div>
-                  <div className="stat-card-value">{formatNumber(ga4.overview?.purchases)}</div>
-                  <div className="stat-card-change">{formatLkr(ga4.overview?.purchaseRevenue)}</div>
+                <div className="ga4-kpi ga4-kpi-orders">
+                  <span className="ga4-kpi-label">Orders tracked by GA4</span>
+                  <strong className="ga4-kpi-value">{formatNumber(ga4.overview?.purchases)}</strong>
+                  <span className="ga4-kpi-hint">{formatLkr(ga4.overview?.purchaseRevenue)} placed order value</span>
                 </div>
               </div>
 
-              <div style={{ height: '200px', marginBottom: '1.25rem' }}>
-                <Bar
-                  data={{
-                    labels: ['View Item', 'Add to Cart', 'Begin Checkout', 'Purchase'],
-                    datasets: [
-                      {
-                        label: 'Events',
-                        data: [
-                          ga4.funnel?.view_item || 0,
-                          ga4.funnel?.add_to_cart || 0,
-                          ga4.funnel?.begin_checkout || 0,
-                          ga4.funnel?.purchase || 0,
-                        ],
-                        backgroundColor: ['#0f172a', '#1e293b', '#334155', '#2563eb'],
-                        borderRadius: 6,
-                      },
-                    ],
-                  }}
-                  options={{
-                    responsive: true,
-                    maintainAspectRatio: false,
-                    plugins: { legend: { display: false }, tooltip: chartTooltip },
-                    scales: { y: { beginAtZero: true } },
-                  }}
-                />
+              <div className="ga4-section-card ga4-shopping-card">
+                <div className="ga4-section-heading">
+                  <div>
+                    <h3>Shopping activity</h3>
+                    <p>How often each shopping action was recorded in this period</p>
+                  </div>
+                  <span className="ga4-section-tag">Event counts</span>
+                </div>
+                <div className="ga4-funnel-steps">
+                  {shoppingSteps.map((step, index) => (
+                    <div className="ga4-funnel-step" key={step.key}>
+                      <span className="ga4-step-number" aria-hidden="true">{String(index + 1).padStart(2, '0')}</span>
+                      <div className="ga4-step-main">
+                        <div className="ga4-step-labels">
+                          <div>
+                            <strong>{step.label}</strong>
+                            <span>{step.description}</span>
+                          </div>
+                          <strong className="ga4-step-count">{formatNumber(step.count)}</strong>
+                        </div>
+                        <div className="ga4-step-track" aria-hidden="true">
+                          <div
+                            className={`ga4-step-fill ga4-step-fill-${step.key}`}
+                            style={{ width: `${maxShoppingEvents ? (step.count / maxShoppingEvents) * 100 : 0}%` }}
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+                <p className="ga4-funnel-note">These are action counts, not a count of unique people moving through each step. One visitor can perform an action more than once.</p>
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '1rem' }}>
-                <div className="admin-table-container">
-                  <table className="admin-table">
-                    <thead><tr><th>Top Pages</th><th>Views</th></tr></thead>
-                    <tbody>
-                      {(ga4.topPages || []).map((row) => (
-                        <tr key={row.path}><td>{row.path}</td><td>{formatNumber(row.views)}</td></tr>
+              <div className="ga4-breakdown-grid">
+                <div className="ga4-section-card">
+                  <div className="ga4-section-heading">
+                    <div><h3>Most viewed pages</h3><p>Pages visitors opened most often</p></div>
+                  </div>
+                  {(ga4.topPages || []).length === 0 ? (
+                    <p className="ga4-empty">No page views recorded in this period.</p>
+                  ) : (
+                    <div className="ga4-list">
+                      {ga4.topPages.map((row) => (
+                        <div className="ga4-list-row" key={row.path}>
+                          <span className="ga4-list-label" title={row.path}>{row.path}</span>
+                          <span className="ga4-list-value">{formatNumber(row.views)} <small>views</small></span>
+                        </div>
                       ))}
-                    </tbody>
-                  </table>
+                    </div>
+                  )}
                 </div>
-                <div className="admin-table-container">
-                  <table className="admin-table">
-                    <thead><tr><th>Source / Medium</th><th>Sessions</th></tr></thead>
-                    <tbody>
-                      {(ga4.topChannels || []).map((row) => (
-                        <tr key={`${row.source}-${row.medium}`}><td>{row.source} / {row.medium}</td><td>{formatNumber(row.sessions)}</td></tr>
+                <div className="ga4-section-card">
+                  <div className="ga4-section-heading">
+                    <div><h3>Where visits came from</h3><p>Source and medium reported by GA4</p></div>
+                  </div>
+                  {(ga4.topChannels || []).length === 0 ? (
+                    <p className="ga4-empty">No traffic source data recorded in this period.</p>
+                  ) : (
+                    <div className="ga4-list">
+                      {ga4.topChannels.map((row) => (
+                        <div className="ga4-list-row" key={`${row.source}-${row.medium}`}>
+                          <span className="ga4-list-label" title={`${row.source} / ${row.medium}`}>
+                            {row.source === '(not set)' && row.medium === '(not set)' ? 'Unattributed' : `${row.source} / ${row.medium}`}
+                          </span>
+                          <span className="ga4-list-value">{formatNumber(row.sessions)} <small>visits</small></span>
+                        </div>
                       ))}
-                    </tbody>
-                  </table>
+                    </div>
+                  )}
+                  {(ga4.topChannels || []).some((row) => row.source === '(not set)' && row.medium === '(not set)') && (
+                    <p className="ga4-card-note">Unattributed means GA4 could not identify the visit source.</p>
+                  )}
                 </div>
-                <div className="admin-table-container">
-                  <table className="admin-table">
-                    <thead><tr><th>Safe Search Terms</th><th>Count</th></tr></thead>
-                    <tbody>
-                      {(ga4.topSearches || []).length === 0 ? (
-                        <tr><td colSpan={2}>No search terms recorded yet</td></tr>
-                      ) : (
-                        ga4.topSearches.map((row) => (
-                          <tr key={row.term}><td>{row.term}</td><td>{formatNumber(row.count)}</td></tr>
-                        ))
-                      )}
-                    </tbody>
-                  </table>
+                <div className="ga4-section-card ga4-search-card">
+                  <div className="ga4-section-heading">
+                    <div><h3>On-site searches</h3><p>Privacy-safe search terms visitors used</p></div>
+                  </div>
+                  {(ga4.topSearches || []).length === 0 ? (
+                    <p className="ga4-empty">No search terms recorded in this period.</p>
+                  ) : (
+                    <div className="ga4-list ga4-search-list">
+                      {ga4.topSearches.map((row) => (
+                        <div className="ga4-list-row" key={row.term}>
+                          <span className="ga4-list-label" title={row.term}>{row.term}</span>
+                          <span className="ga4-list-value">{formatNumber(row.count)} <small>searches</small></span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
               </div>
+              <p className="ga4-privacy-note">GA4 shows consented website activity and may update later. Placed order value is not payment received; use the store figures above for operational totals.</p>
             </>
           )}
         </div>
-      </div>
+      </section>
     </div>
   );
 };
