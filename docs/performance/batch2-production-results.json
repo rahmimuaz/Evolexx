@@ -1,0 +1,489 @@
+{
+  "sourceCommit": "0e002f093ca0fd8b6688d2dd3f9fe136f8d1b325",
+  "backendDeployment": "b3880593-c67f-45a6-88d7-58e48619358b",
+  "storefrontDeployment": "dpl_2JQ45M7fjpHb4qa2FSS435h2oLPc",
+  "storefrontUrl": "https://evolexx-bgt26hw8j-rahmi-muazs-projects.vercel.app",
+  "rollbackBackend": "866aa1e0-239a-464c-b4e9-813eaa8c4b18",
+  "rollbackStorefront": "dpl_61DMx63mCXPKfX5k9LmR3Zbd5Dtv",
+  "method": "Three sequential requests per API/path using curl compressed responses and fresh connections, matching prior Batch 2 baseline method. Historical baseline vs current sample; uncontrolled network/CDN/TLS variation. Small read-only security checks overlapped part of the series. No high-volume load tests. No Lighthouse tests.",
+  "summary": [
+    {
+      "route": "catalog",
+      "via": "proxy",
+      "before": {
+        "ttfb_ms": 2217,
+        "total_ms": 2851
+      },
+      "after": {
+        "ttfb_ms": 1906,
+        "total_ms": 2386
+      },
+      "ttfbReductionPercent": 14.0
+    },
+    {
+      "route": "catalog",
+      "via": "direct",
+      "before": {
+        "ttfb_ms": 1866,
+        "total_ms": 2355
+      },
+      "after": {
+        "ttfb_ms": 1587,
+        "total_ms": 2119
+      },
+      "ttfbReductionPercent": 15.0
+    },
+    {
+      "route": "category",
+      "via": "proxy",
+      "before": {
+        "ttfb_ms": 2509,
+        "total_ms": 2673
+      },
+      "after": {
+        "ttfb_ms": 1426,
+        "total_ms": 1673
+      },
+      "ttfbReductionPercent": 43.2
+    },
+    {
+      "route": "category",
+      "via": "direct",
+      "before": {
+        "ttfb_ms": 1562,
+        "total_ms": 1807
+      },
+      "after": {
+        "ttfb_ms": 1365,
+        "total_ms": 1590
+      },
+      "ttfbReductionPercent": 12.6
+    },
+    {
+      "route": "search",
+      "via": "proxy",
+      "before": {
+        "ttfb_ms": 2222,
+        "total_ms": 2326
+      },
+      "after": {
+        "ttfb_ms": 1975,
+        "total_ms": 2163
+      },
+      "ttfbReductionPercent": 11.1
+    },
+    {
+      "route": "search",
+      "via": "direct",
+      "before": {
+        "ttfb_ms": 1434,
+        "total_ms": 1672
+      },
+      "after": {
+        "ttfb_ms": 1181,
+        "total_ms": 1404
+      },
+      "ttfbReductionPercent": 17.6
+    }
+  ],
+  "afterRuns": [
+    {
+      "route": "catalog",
+      "via": "proxy",
+      "run": 1,
+      "status": 200,
+      "ttfb_ms": 1906,
+      "total_ms": 2528,
+      "connect_tls_ms": 192,
+      "post_tls_ms": 1713,
+      "bytes": 18034,
+      "headers": {
+        "cache-control": "no-store",
+        "server-timing": "proxy_sign;dur=0.6, backend;dur=860.3, mongo;dur=631.3, processing;dur=229.0, proxy_hop;dur=372.0",
+        "x-catalog-proxy-region": "sin1",
+        "x-railway-edge": "sin1"
+      }
+    },
+    {
+      "route": "catalog",
+      "via": "direct",
+      "run": 1,
+      "status": 200,
+      "ttfb_ms": 2220,
+      "total_ms": 2729,
+      "connect_tls_ms": 1050,
+      "post_tls_ms": 1170,
+      "bytes": 18035,
+      "headers": {
+        "cache-control": "no-store",
+        "server-timing": "backend;dur=848.6, mongo;dur=631.5, processing;dur=217.1, proxy_hop;dur=1454.0",
+        "x-railway-edge": "sin1"
+      }
+    },
+    {
+      "route": "category",
+      "via": "proxy",
+      "run": 1,
+      "status": 200,
+      "ttfb_ms": 1688,
+      "total_ms": 1914,
+      "connect_tls_ms": 184,
+      "post_tls_ms": 1503,
+      "bytes": 3132,
+      "headers": {
+        "cache-control": "no-store",
+        "server-timing": "proxy_sign;dur=0.5, backend;dur=639.4, mongo;dur=420.4, processing;dur=219.0, proxy_hop;dur=378.0",
+        "x-catalog-proxy-region": "sin1",
+        "x-railway-edge": "sin1"
+      }
+    },
+    {
+      "route": "category",
+      "via": "direct",
+      "run": 1,
+      "status": 200,
+      "ttfb_ms": 1470,
+      "total_ms": 1625,
+      "connect_tls_ms": 188,
+      "post_tls_ms": 1281,
+      "bytes": 3132,
+      "headers": {
+        "cache-control": "no-store",
+        "server-timing": "backend;dur=638.3, mongo;dur=423.3, processing;dur=215.0, proxy_hop;dur=827.0",
+        "x-railway-edge": "sin1"
+      }
+    },
+    {
+      "route": "search",
+      "via": "proxy",
+      "run": 1,
+      "status": 200,
+      "ttfb_ms": 1975,
+      "total_ms": 2163,
+      "connect_tls_ms": 160,
+      "post_tls_ms": 1815,
+      "bytes": 3132,
+      "headers": {
+        "cache-control": "no-store",
+        "server-timing": "proxy_sign;dur=9.2, backend;dur=647.2, mongo;dur=428.8, processing;dur=218.4, proxy_hop;dur=619.0",
+        "x-catalog-proxy-region": "sin1",
+        "x-railway-edge": "sin1"
+      }
+    },
+    {
+      "route": "search",
+      "via": "direct",
+      "run": 1,
+      "status": 200,
+      "ttfb_ms": 1424,
+      "total_ms": 1604,
+      "connect_tls_ms": 175,
+      "post_tls_ms": 1249,
+      "bytes": 3132,
+      "headers": {
+        "cache-control": "no-store",
+        "server-timing": "backend;dur=640.5, mongo;dur=423.6, processing;dur=216.9, proxy_hop;dur=801.0",
+        "x-railway-edge": "sin1"
+      }
+    },
+    {
+      "route": "catalog",
+      "via": "proxy",
+      "run": 2,
+      "status": 200,
+      "ttfb_ms": 2378,
+      "total_ms": 2386,
+      "connect_tls_ms": 183,
+      "post_tls_ms": 2195,
+      "bytes": 18035,
+      "headers": {
+        "cache-control": "no-store",
+        "server-timing": "proxy_sign;dur=0.4, backend;dur=851.0, mongo;dur=632.3, processing;dur=218.7, proxy_hop;dur=394.0",
+        "x-catalog-proxy-region": "sin1",
+        "x-railway-edge": "sin1"
+      }
+    },
+    {
+      "route": "catalog",
+      "via": "direct",
+      "run": 2,
+      "status": 200,
+      "ttfb_ms": 1587,
+      "total_ms": 2119,
+      "connect_tls_ms": 179,
+      "post_tls_ms": 1408,
+      "bytes": 18035,
+      "headers": {
+        "cache-control": "no-store",
+        "server-timing": "backend;dur=850.8, mongo;dur=634.1, processing;dur=216.7, proxy_hop;dur=809.0",
+        "x-railway-edge": "sin1"
+      }
+    },
+    {
+      "route": "category",
+      "via": "proxy",
+      "run": 2,
+      "status": 200,
+      "ttfb_ms": 1426,
+      "total_ms": 1673,
+      "connect_tls_ms": 203,
+      "post_tls_ms": 1222,
+      "bytes": 3132,
+      "headers": {
+        "cache-control": "no-store",
+        "server-timing": "proxy_sign;dur=0.4, backend;dur=639.5, mongo;dur=422.1, processing;dur=217.4, proxy_hop;dur=375.0",
+        "x-catalog-proxy-region": "sin1",
+        "x-railway-edge": "sin1"
+      }
+    },
+    {
+      "route": "category",
+      "via": "direct",
+      "run": 2,
+      "status": 200,
+      "ttfb_ms": 1365,
+      "total_ms": 1590,
+      "connect_tls_ms": 173,
+      "post_tls_ms": 1193,
+      "bytes": 3132,
+      "headers": {
+        "cache-control": "no-store",
+        "server-timing": "backend;dur=636.9, mongo;dur=420.8, processing;dur=216.0, proxy_hop;dur=810.0",
+        "x-railway-edge": "sin1"
+      }
+    },
+    {
+      "route": "search",
+      "via": "proxy",
+      "run": 2,
+      "status": 200,
+      "ttfb_ms": 1744,
+      "total_ms": 2005,
+      "connect_tls_ms": 247,
+      "post_tls_ms": 1497,
+      "bytes": 3132,
+      "headers": {
+        "cache-control": "no-store",
+        "server-timing": "proxy_sign;dur=0.4, backend;dur=639.4, mongo;dur=422.1, processing;dur=217.3, proxy_hop;dur=371.0",
+        "x-catalog-proxy-region": "sin1",
+        "x-railway-edge": "sin1"
+      }
+    },
+    {
+      "route": "search",
+      "via": "direct",
+      "run": 2,
+      "status": 200,
+      "ttfb_ms": 1156,
+      "total_ms": 1384,
+      "connect_tls_ms": 167,
+      "post_tls_ms": 989,
+      "bytes": 3132,
+      "headers": {
+        "cache-control": "no-store",
+        "server-timing": "backend;dur=637.4, mongo;dur=420.6, processing;dur=216.8, proxy_hop;dur=589.0",
+        "x-railway-edge": "sin1"
+      }
+    },
+    {
+      "route": "catalog",
+      "via": "proxy",
+      "run": 3,
+      "status": 200,
+      "ttfb_ms": 1660,
+      "total_ms": 2155,
+      "connect_tls_ms": 209,
+      "post_tls_ms": 1451,
+      "bytes": 18033,
+      "headers": {
+        "cache-control": "no-store",
+        "server-timing": "proxy_sign;dur=0.4, backend;dur=848.2, mongo;dur=631.8, processing;dur=216.3, proxy_hop;dur=365.0",
+        "x-catalog-proxy-region": "sin1",
+        "x-railway-edge": "sin1"
+      }
+    },
+    {
+      "route": "catalog",
+      "via": "direct",
+      "run": 3,
+      "status": 200,
+      "ttfb_ms": 1579,
+      "total_ms": 2069,
+      "connect_tls_ms": 182,
+      "post_tls_ms": 1397,
+      "bytes": 18035,
+      "headers": {
+        "cache-control": "no-store",
+        "server-timing": "backend;dur=848.2, mongo;dur=629.6, processing;dur=218.6, proxy_hop;dur=813.0",
+        "x-railway-edge": "sin1"
+      }
+    },
+    {
+      "route": "category",
+      "via": "proxy",
+      "run": 3,
+      "status": 200,
+      "ttfb_ms": 1422,
+      "total_ms": 1658,
+      "connect_tls_ms": 196,
+      "post_tls_ms": 1225,
+      "bytes": 3132,
+      "headers": {
+        "cache-control": "no-store",
+        "server-timing": "proxy_sign;dur=1.2, backend;dur=635.3, mongo;dur=419.5, processing;dur=215.8, proxy_hop;dur=357.0",
+        "x-catalog-proxy-region": "sin1",
+        "x-railway-edge": "sin1"
+      }
+    },
+    {
+      "route": "category",
+      "via": "direct",
+      "run": 3,
+      "status": 200,
+      "ttfb_ms": 1177,
+      "total_ms": 1410,
+      "connect_tls_ms": 229,
+      "post_tls_ms": 947,
+      "bytes": 3132,
+      "headers": {
+        "cache-control": "no-store",
+        "server-timing": "backend;dur=636.1, mongo;dur=418.5, processing;dur=217.6, proxy_hop;dur=617.0",
+        "x-railway-edge": "sin1"
+      }
+    },
+    {
+      "route": "search",
+      "via": "proxy",
+      "run": 3,
+      "status": 200,
+      "ttfb_ms": 2520,
+      "total_ms": 2521,
+      "connect_tls_ms": 317,
+      "post_tls_ms": 2202,
+      "bytes": 3132,
+      "headers": {
+        "cache-control": "no-store",
+        "server-timing": "proxy_sign;dur=0.4, backend;dur=639.6, mongo;dur=422.0, processing;dur=217.6, proxy_hop;dur=609.0",
+        "x-catalog-proxy-region": "sin1",
+        "x-railway-edge": "sin1"
+      }
+    },
+    {
+      "route": "search",
+      "via": "direct",
+      "run": 3,
+      "status": 200,
+      "ttfb_ms": 1181,
+      "total_ms": 1404,
+      "connect_tls_ms": 157,
+      "post_tls_ms": 1023,
+      "bytes": 3132,
+      "headers": {
+        "cache-control": "no-store",
+        "server-timing": "backend;dur=697.8, mongo;dur=461.6, processing;dur=236.2, proxy_hop;dur=559.0",
+        "x-railway-edge": "sin1"
+      }
+    }
+  ],
+  "security": [
+    {
+      "check": "customer session",
+      "status": 401,
+      "pass": true,
+      "noStore": true,
+      "rateLimitHeaders": true,
+      "noCredentialHeaders": true,
+      "privateDiagnosticsAbsent": true
+    },
+    {
+      "check": "admin session",
+      "status": 401,
+      "pass": true,
+      "noStore": true,
+      "rateLimitHeaders": true,
+      "noCredentialHeaders": true,
+      "privateDiagnosticsAbsent": true
+    },
+    {
+      "check": "unsigned direct",
+      "status": 403,
+      "pass": true,
+      "noStore": true,
+      "rateLimitHeaders": false,
+      "noCredentialHeaders": true,
+      "privateDiagnosticsAbsent": null
+    },
+    {
+      "check": "tampered direct",
+      "status": 403,
+      "pass": true,
+      "noStore": true,
+      "rateLimitHeaders": false,
+      "noCredentialHeaders": true,
+      "privateDiagnosticsAbsent": null
+    },
+    {
+      "check": "proxy replaces forged headers",
+      "status": 200,
+      "pass": true,
+      "noStore": true,
+      "rateLimitHeaders": true,
+      "noCredentialHeaders": true,
+      "privateDiagnosticsAbsent": null
+    }
+  ],
+  "fingerprintsBefore": {
+    "catalog": {
+      "count": 34,
+      "hash": "7c359d796c02c7b042124923cd9f250dbb536023a6b839fb4ec2104e6693998a",
+      "categories": [
+        "Electronics",
+        "Mobile Accessories",
+        "Power Banks"
+      ]
+    },
+    "phone": {
+      "count": 6,
+      "hash": "12419eb6624bc08f52770eb2d5c7dd839f381a345162bec79b2295e97d743082"
+    },
+    "parent": {
+      "count": 6,
+      "hash": "c290918725e1cc0f2607adf16f9e6517bf3b60c8e2d778292925fe86071d3dfa"
+    },
+    "accessories": {
+      "count": 14,
+      "hash": "4801b8b3e8b335d9f55fe40816173b5ca7888c03ea6a1d12c7407db83ba4e178"
+    },
+    "search": {
+      "count": 6,
+      "hash": "12419eb6624bc08f52770eb2d5c7dd839f381a345162bec79b2295e97d743082"
+    }
+  },
+  "fingerprintsAfter": {
+    "catalog": {
+      "count": 34,
+      "hash": "7c359d796c02c7b042124923cd9f250dbb536023a6b839fb4ec2104e6693998a",
+      "categories": [
+        "Electronics",
+        "Mobile Accessories",
+        "Power Banks"
+      ]
+    },
+    "phone": {
+      "count": 6,
+      "hash": "12419eb6624bc08f52770eb2d5c7dd839f381a345162bec79b2295e97d743082"
+    },
+    "parent": {
+      "count": 6,
+      "hash": "c290918725e1cc0f2607adf16f9e6517bf3b60c8e2d778292925fe86071d3dfa"
+    },
+    "accessories": {
+      "count": 14,
+      "hash": "4801b8b3e8b335d9f55fe40816173b5ca7888c03ea6a1d12c7407db83ba4e178"
+    },
+    "search": {
+      "count": 6,
+      "hash": "12419eb6624bc08f52770eb2d5c7dd839f381a345162bec79b2295e97d743082"
+    }
+  }
+}

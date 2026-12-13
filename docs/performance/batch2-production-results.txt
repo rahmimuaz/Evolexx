@@ -1,0 +1,22 @@
+Batch 2 production deployment — completed
+Source and GitHub main: 0e002f09
+Railway backend deployed first and verified with old middleware; storefront then deployed directly from the same clean commit. Vercel automatic builds for storefront/admin were skipped only for this commit; both previous build settings restored. Admin not deployed. No rollback needed.
+
+Actual production medians (3 samples per API per access path):
+catalog / proxy: TTFB 2217 -> 1906 ms; total 2851 -> 2386 ms; TTFB reduction 14.0%
+catalog / direct: TTFB 1866 -> 1587 ms; total 2355 -> 2119 ms; TTFB reduction 15.0%
+category / proxy: TTFB 2509 -> 1426 ms; total 2673 -> 1673 ms; TTFB reduction 43.2%
+category / direct: TTFB 1562 -> 1365 ms; total 1807 -> 1590 ms; TTFB reduction 12.6%
+search / proxy: TTFB 2222 -> 1975 ms; total 2326 -> 2163 ms; TTFB reduction 11.1%
+search / direct: TTFB 1434 -> 1181 ms; total 1672 -> 1404 ms; TTFB reduction 17.6%
+
+Three sequential requests per API/path using curl compressed responses and fresh connections, matching prior Batch 2 baseline method. Historical baseline vs current sample; uncontrolled network/CDN/TLS variation. Small read-only security checks overlapped part of the series. No high-volume load tests. No Lighthouse tests.
+
+All 18 benchmark requests returned 200. Both Server-Timing header values survive the Vercel rewrite: proxy_sign plus backend/mongo/processing/proxy_hop. Runtime region was sin1 in every proxied benchmark request; Railway remains Singapore, sleeping enabled. No region change justified by these observations.
+Backend median timings via proxy: catalog 851 ms (Mongo await 631.8 ms); category 639.4 ms (420.4 ms); search 639.6 ms (422.1 ms). Middleware signing median 0.4–0.5 ms. Mongo await includes connection/pool/network/driver/server time, not just query execution. Proxy-hop includes clock skew and transit and is not total proxy overhead.
+All 34 products and full catalog/category/search response hashes match pre-deployment, including price, stock and variations. Legacy phone (6), parent Electronics (6), Mobile Accessories (14), and iphone search (6) unchanged.
+Security: anonymous customer and admin session checks returned 401/no-store without diagnostic headers. Unsigned and tampered direct API requests returned 403; forged incoming proxy headers were replaced by storefront middleware and the request returned 200. Rate-limit headers remain present on authenticated-proxy requests; existing local rate-limit/signature tests reused rather than deliberately hitting production limits. No credential or internal middleware headers exposed. No actual account-login or order mutation was performed; prior authentication results and 10 focused passing tests reused.
+Runtime log check found four generic existing-format Request failed: Error entries. Available HTTP log query returned only one record, so it is insufficient to conclusively attribute these or rule out every unrelated error. No 5xx observed in the controlled requests; no critical regression observed. Historical 503 cause remains unresolved.
+Existing middleware Node type-declaration build diagnostics remain; deployment completed successfully. No new indexes, Redis, paid services, DNS, credential, subscription or database-business-record changes were made.
+Production performance improvement is observational, not a controlled causal estimate. Single-query reduction is verified locally; continued monitoring of bounded production diagnostics is recommended. Batches 3–4 not started.
+These result reports are local artifacts; deployed source is synchronized on GitHub.
