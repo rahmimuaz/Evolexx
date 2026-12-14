@@ -1,9 +1,16 @@
 .analytics-settings { position: fixed; bottom: 10px; left: 10px; z-index: 1000; border: 1px solid #ccc; border-radius: 8px; padding: 8px 12px; background: #fff; color: #222; font: inherit; font-size: 12px; cursor: pointer; }
-.analytics-consent { position: fixed; bottom: 12px; left: 12px; right: 12px; max-width: 620px; z-index: 10010; padding: 20px; border: 1px solid #ddd; border-radius: 16px; background: #fff; color: #222; box-shadow: 0 4px 24px #0002; font: inherit; max-height: 75vh; overflow: auto; }
-.analytics-consent h2 { font-size: 18px; margin: 0 0 8px; }
-.analytics-consent p { font-size: 14px; line-height: 1.5; margin: 0 0 12px; }
+.analytics-consent { position: fixed; bottom: 12px; left: 12px; right: 12px; max-width: 620px; z-index: 10010; padding: 20px; border: 1px solid #ddd; border-radius: 16px; background: #fff; color: #222; box-shadow: 0 4px 24px #0002; font: inherit; max-height: 80vh; overflow: auto; }
+.analytics-consent h2 { font-size: 18px; margin: 0 0 12px; }
+.analytics-group { padding: 12px 0; border-top: 1px solid #eee; }
+.analytics-group-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+.analytics-group h3 { font-size: 14px; font-weight: 600; margin: 0; }
+.analytics-status { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
+.analytics-status.on { background: #ecfdf3; color: #166534; }
+.analytics-status.off { background: #f3f4f6; color: #374151; }
+.analytics-consent p { font-size: 13px; line-height: 1.5; margin: 0 0 10px; color: #333; }
 .analytics-consent a { text-decoration: underline; font-size: 14px; color: inherit; }
-.analytics-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
-.analytics-actions button { font: inherit; font-size: 14px; cursor: pointer; background: #fff; color: #111; border: 1px solid #555; border-radius: 8px; padding: 10px 14px; }
-.analytics-actions button:hover { background: #f3f3f3; }
-.analytics-actions button:focus-visible, .analytics-settings:focus-visible { outline: 2px solid #111; outline-offset: 3px; }
+.analytics-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.analytics-actions button, .analytics-close { font: inherit; font-size: 13px; cursor: pointer; background: #fff; color: #111; border: 1px solid #555; border-radius: 8px; padding: 8px 12px; }
+.analytics-actions button:hover, .analytics-close:hover { background: #f3f3f3; }
+.analytics-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-top: 12px; border-top: 1px solid #eee; margin-top: 4px; }
+.analytics-actions button:focus-visible, .analytics-close:focus-visible, .analytics-settings:focus-visible { outline: 2px solid #111; outline-offset: 3px; }

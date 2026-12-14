@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createAnalytics, CONSENT_KEY, itemFromProduct, safeSearch, safePage, safeCampaign } from '../src/analytics/core.mjs';
 import { createAutomaticTraffic, publicTrafficPath } from '../src/analytics/automaticTraffic.mjs';
+import { createMetaPixel, MARKETING_CONSENT_KEY, META_PURCHASE_KEY, safeMetaPath, safeMetaQuery, safeMetaContext } from '../src/analytics/metaPixel.mjs';
 const product = { _id: '6975ca688bfcea629f5f52f4', name: 'iPhone 16', category: 'Electronics', details: { brand: 'Apple' }, price: 1000, email: 'secret@example.com', images: ['private'] };
 const item = itemFromProduct(product, 2);
 function fixture(overrides = {}, store = new Map()) {
@@ -148,4 +149,205 @@ test('enabled flag gates consent UI availability independently of hostname check
  const preview = fixture(); preview.win.location.hostname = 'preview.vercel.app';
  assert.equal(preview.analytics.enabled(), true);
  assert.equal(preview.analytics.supported(), false);
+});
+
+function metaFixture(overrides = {}, store = new Map()) {
+ const scripts = []; let reloads = 0;
+ let cookieStr = ''; const cookieWrites = [];
+ const win = {
+  location: { hostname: 'www.evolexx.lk', protocol: 'https:', pathname: '/', search: '', hash: '', origin: 'https://www.evolexx.lk', reload: () => reloads++ },
+  navigator: { webdriver: false },
+  localStorage: { getItem: k => store.get(k) || null, setItem: (k, v) => store.set(k, v) },
+  document: {
+   get cookie() { return cookieStr; },
+   set cookie(v) { cookieStr = v; cookieWrites.push(v); },
+   referrer: '',
+   querySelector: () => null,
+   getElementById: id => scripts.find(s => s.id === id) || null,
+   createElement: () => ({ dataset: {}, remove() { this.removed = true; scripts.length = 0; } }),
+   head: { appendChild: s => scripts.push(s) },
+  },
+ };
+ const meta = createMetaPixel({ win, pixelId: '2708545502919190', production: true, deployment: 'production', enabled: true, ...overrides });
+ const calls = () => (win.fbq?.queue || []).map(v => Array.from(v));
+ const tracked = () => calls().filter(v => v[0] === 'track');
+ return { win, scripts, meta, store, calls, tracked, cookieWrites, reloads: () => reloads };
+}
+
+test('Meta Pixel is disabled by default until explicit marketing opt-in and preserves independent GA4/Meta preferences', () => {
+ const store = new Map();
+ const ga = fixture({}, store);
+ const m = metaFixture({}, store);
+ assert.equal(m.meta.preference(), null);
+ assert.equal(m.meta.page(), false);
+ assert.equal(m.meta.event('view_item', { items: [item] }), false);
+ assert.equal(m.meta.purchase(order, 201), false);
+ assert.equal(m.scripts.length, 0);
+ assert.equal(m.win.fbq, undefined);
+
+ // GA4 opt-out does not block Meta Pixel when marketing is accepted, and vice versa.
+ ga.analytics.consent('denied');
+ assert.equal(m.meta.consent('granted'), true);
+ assert.equal(m.scripts.length, 1);
+ assert.equal(m.scripts[0].src, 'https://connect.facebook.net/en_US/fbevents.js');
+ assert.equal(m.scripts[0].async, true);
+ assert.equal(m.win.fbq.disablePushState, true);
+ assert.deepEqual(m.calls().slice(0, 4), [
+  ['consent', 'revoke'],
+  ['set', 'autoConfig', false, '2708545502919190'],
+  ['init', '2708545502919190'],
+  ['consent', 'grant'],
+ ]);
+ assert.equal(m.tracked().length, 1);
+ assert.equal(m.tracked()[0][1], 'PageView');
+ assert.equal(ga.analytics.page(), false);
+});
+
+test('Meta Pixel withdrawal revokes consent, deletes _fbp/_fbc cookies, removes script and preserves essential storage', () => {
+ const f = metaFixture();
+ f.store.set('userInfo', 'essential');
+ f.meta.consent('granted');
+ f.win.document.cookie = '_fbp=fb.1.123; _fbc=fb.1.456; essential=stay';
+ assert.equal(f.meta.consent('denied'), true);
+ assert.equal(f.reloads(), 1);
+ assert.ok(f.cookieWrites.some(c => /_fbp=;Max-Age=0/.test(c)));
+ assert.ok(f.cookieWrites.some(c => /_fbc=;Max-Age=0/.test(c)));
+ assert.equal(f.store.get('userInfo'), 'essential');
+ assert.equal(f.meta.event('add_to_cart', { items: [item] }), false);
+});
+
+test('Meta Pixel expires after 180 days, malformed storage fails closed, and failed storage withdrawal still stops tracking', () => {
+ for (const value of ['bad', JSON.stringify({ version: 1, value: 'granted', time: 0 }), JSON.stringify({ version: 2, value: 'granted', time: Date.now() })]) {
+  const x = metaFixture();
+  x.store.set(MARKETING_CONSENT_KEY, value);
+  assert.equal(x.meta.preference(), null);
+  assert.equal(x.meta.page(), false);
+  assert.equal(x.scripts.length, 0);
+ }
+ const f = metaFixture();
+ f.meta.consent('granted');
+ f.win.localStorage.setItem = () => { throw new Error('quota'); };
+ assert.equal(f.meta.consent('denied'), false);
+ assert.equal(f.reloads(), 0);
+ assert.equal(f.meta.event('add_to_cart', { items: [item] }), false);
+});
+
+test('Meta Pixel excludes dev, preview, disabled flag, bad pixel IDs, admin, bots, sensitive routes, query params, hashes, and private referrers', () => {
+ for (const [options, change] of [
+  [{ production: false }],
+  [{ deployment: 'preview' }],
+  [{ enabled: false }],
+  [{ pixelId: '' }],
+  [{ pixelId: 'invalid-id' }],
+  [{}, w => { w.location.hostname = 'localhost'; }],
+  [{}, w => { w.location.hostname = 'preview.vercel.app'; }],
+  [{}, w => { w.location.hostname = 'admin.evolexx.lk'; }],
+  [{}, w => { w.location.pathname = '/admin/analytics'; }],
+  [{}, w => { w.navigator.webdriver = true; }],
+  [{}, w => { w.location.pathname = '/order/6975ca688bfcea629f5f52f5'; }],
+  [{}, w => { w.location.pathname = '/invoice/123'; }],
+  [{}, w => { w.location.pathname = '/my-orders'; }],
+  [{}, w => { w.location.pathname = '/login'; }],
+  [{}, w => { w.location.search = '?email=private@example.com'; }],
+  [{}, w => { w.location.search = '?token=secret'; }],
+  [{}, w => { w.location.hash = '#private'; }],
+  [{}, w => { w.document.referrer = 'https://www.evolexx.lk/order/6975ca688bfcea629f5f52f5'; }],
+ ]) {
+  const f = metaFixture(options);
+  f.store.set(MARKETING_CONSENT_KEY, JSON.stringify({ version: 1, value: 'granted', time: Date.now() }));
+  change?.(f.win);
+  assert.equal(f.meta.page(), false);
+  assert.equal(f.scripts.length, 0);
+ }
+ assert.equal(safeMetaPath('/product/iphone-16'), true);
+ assert.equal(safeMetaPath('/order/123'), false);
+ assert.equal(safeMetaQuery('?fbclid=IwAR1234567890abcd&utm_source=facebook&utm_medium=paid_social'), true);
+ assert.equal(safeMetaQuery('?email=secret@example.com'), false);
+ for (const bad of ['?fbclid=0771234567890123', '?fbclid=onlylettersabcdef', '?fbclid=short12', '?utm_campaign=0771234567', '?utm_term=private', '?utm_content=secret', '?category=phones', '?sort=price', '?page=1']) {
+  assert.equal(safeMetaQuery(bad), false);
+ }
+ const approved = metaFixture();
+ approved.win.location.search = '?fbclid=IwAR1234567890abcd&utm_source=facebook&utm_medium=paid_social';
+ assert.equal(safeMetaContext(approved.win), true);
+});
+
+test('Meta Pixel maps standard events with sanitized payloads, deduplicates SPA views and purchases, and blocks historical purchase replay', () => {
+ const f = metaFixture();
+ f.meta.consent('granted');
+ assert.equal(f.meta.page(), false); // Dedupes same pathname.
+ f.win.location.pathname = '/product/iphone-16';
+ assert.equal(f.meta.page(), true);
+ assert.equal(f.meta.event('view_item', { items: [{ ...item, email: 'secret@example.com' }] }, true), true);
+ assert.equal(f.meta.event('view_item', { items: [item] }, true), false); // Deduped once per path.
+ assert.equal(f.meta.event('view_search_results', { search_term: 'secret@example.com' }), true);
+ assert.deepEqual(f.tracked().at(-1), ['track', 'Search', {}]);
+ assert.equal(f.meta.event('view_search_results', { search_term: '  iPhone 16  ' }), true);
+ assert.deepEqual(f.tracked().at(-1), ['track', 'Search', { search_string: 'iphone 16' }]);
+ assert.equal(f.meta.event('add_to_cart', { items: [item] }), true);
+ assert.equal(f.meta.event('begin_checkout', { items: [item] }, true), true);
+ assert.equal(f.meta.event('add_payment_info', { items: [item], payment_type: 'cod' }, true), true);
+ assert.equal(f.meta.event('sign_up', { method: 'email' }), true);
+ assert.equal(f.meta.event('whatsapp_click'), true);
+ assert.equal(f.meta.event('unknown_event', {}), false);
+
+ // Purchase requires 201, valid order ID, and deduplicates across sessions.
+ assert.equal(f.meta.purchase(order, 500), false);
+ assert.equal(f.meta.purchase({ ...order, totalPrice: -10 }, 201), false);
+ assert.equal(f.meta.purchase(order, 201), true);
+ assert.equal(f.meta.purchase(order, 201), false);
+ const purchaseCall = f.tracked().at(-1);
+ assert.equal(purchaseCall[1], 'Purchase');
+ assert.deepEqual(purchaseCall[2], {
+  content_ids: [product._id],
+  contents: [{ id: product._id, quantity: 2, item_price: 1000 }],
+  content_type: 'product',
+  num_items: 2,
+  value: 2000,
+  currency: 'LKR',
+ });
+ assert.deepEqual(purchaseCall[3], { eventID: `purchase_${order._id}` });
+ assert.ok(!JSON.stringify(f.tracked()).includes('secret'));
+ assert.ok(!JSON.stringify(f.tracked()).includes('Private'));
+ assert.ok(JSON.parse(f.store.get(META_PURCHASE_KEY)).includes(order._id));
+});
+
+test('already-initialized Meta Pixel revokes consent on sensitive SPA routes and re-grants on return to public routes', () => {
+ const f = metaFixture();
+ f.meta.consent('granted');
+ assert.equal(f.tracked().length, 1);
+ f.win.location.pathname = '/order/6975ca688bfcea629f5f52f5';
+ assert.equal(f.meta.page(), false);
+ assert.deepEqual(f.calls().at(-1), ['consent', 'revoke']);
+ assert.equal(f.meta.event('whatsapp_click'), false);
+ f.win.location.pathname = '/';
+ assert.equal(f.meta.page(), true);
+ assert.deepEqual(f.calls().slice(-2), [['consent', 'grant'], ['track', 'PageView', {}]]);
+});
+
+test('in-flight withdrawal clears queued events before script load, mid-session expiry stops safely, and Meta errors never throw', () => {
+ const f = metaFixture();
+ f.meta.consent('granted');
+ const scriptEl = f.scripts[0];
+ assert.ok(scriptEl.onload);
+ assert.equal(f.meta.consent('denied'), true);
+ assert.equal(scriptEl.onload, null);
+ assert.deepEqual(f.calls(), [['consent', 'revoke']]);
+
+ // Mid-session 180-day expiry: event/purchase stop without reload, page() reloads.
+ const exp = metaFixture();
+ exp.meta.consent('granted');
+ exp.win.document.cookie = '_fbp=fb.1.999';
+ exp.store.set(MARKETING_CONSENT_KEY, JSON.stringify({ version: 1, value: 'granted', time: Date.now() - 181 * 86400000 }));
+ assert.equal(exp.meta.event('add_to_cart', { items: [item] }), false);
+ assert.equal(exp.reloads(), 0);
+ assert.ok(exp.cookieWrites.some(c => /_fbp=;Max-Age=0/.test(c)));
+ assert.equal(exp.meta.page(), false);
+ assert.equal(exp.reloads(), 1);
+
+ // Throwing fbq.callMethod is contained safely without breaking callers.
+ const broken = metaFixture();
+ broken.meta.consent('granted');
+ broken.win.fbq.callMethod = () => { throw new Error('Meta boom'); };
+ assert.doesNotThrow(() => broken.meta.event('add_to_cart', { items: [item] }));
+ assert.equal(broken.meta.event('add_to_cart', { items: [item] }), false);
 });

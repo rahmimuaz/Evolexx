@@ -6,7 +6,7 @@ test.beforeAll(() => {
  const viteBin = path.join(path.dirname(require.resolve('vite/package.json')), 'bin/vite.js');
  const runBuild = (outDir, enabled) => require('node:child_process').execFileSync(process.execPath, [viteBin, 'build', '--outDir', outDir], {
   cwd: path.resolve(__dirname, '..'),
-  env: { ...process.env, VERCEL_ENV: 'production', REACT_APP_ANALYTICS_ENABLED: enabled, REACT_APP_GA_MEASUREMENT_ID: 'G-N5KYTFYYG9', REACT_APP_CLOUDFLARE_WEB_ANALYTICS_TOKEN: 'a'.repeat(32) },
+  env: { ...process.env, VERCEL_ENV: 'production', REACT_APP_ANALYTICS_ENABLED: enabled, REACT_APP_GA_MEASUREMENT_ID: 'G-N5KYTFYYG9', REACT_APP_CLOUDFLARE_WEB_ANALYTICS_TOKEN: 'a'.repeat(32), REACT_APP_META_PIXEL_ID: '2708545502919190', REACT_APP_META_PIXEL_ENABLED: enabled },
   stdio: 'pipe',
  });
  build = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'evolexx-ga4-tests-'));
@@ -22,21 +22,31 @@ const product = { _id: '6975ca688bfcea629f5f52f4', name: 'Fixture phone', slug: 
 const user = { _id: '6975ca688bfcea629f5f52f1', name: 'Private Shopper', email: 'private@example.com', token: 'user-session' };
 const origin = 'https://www.evolexx.lk';
 const consentKey = 'evolexx.analytics-consent.v1';
+const marketingKey = 'evolexx.marketing-consent.v1';
 const headers = Object.fromEntries(require('../vercel.json').headers.find(h=>h.source==='/(.*)').headers.map(h=>[h.key,h.value]));
 const mime = { '.js':'application/javascript', '.css':'text/css', '.png':'image/png', '.svg':'image/svg+xml', '.ico':'image/x-icon', '.html':'text/html' };
 // Every request is intercepted. Approved host names here are virtual origins served
 // from client/build, not the real storefront. The Google tag is a local recorder.
 async function setup(page, options = {}) {
  const rootDir = options.rootDir || build;
- const state = { tags: 0, traffic: 0, writes: 0, hits: [], errors: [], cart: [{ _id:'6975ca688bfcea629f5f52f2', product, quantity:1 }], ...options };
+ const state = { tags: 0, metaTags: 0, traffic: 0, writes: 0, hits: [], metaHits: [], errors: [], cart: [{ _id:'6975ca688bfcea629f5f52f2', product, quantity:1 }], ...options };
  await page.addInitScript(() => Object.defineProperty(navigator,'webdriver',{get:()=>false}));
  await page.exposeFunction('__recordAnalytics', command => state.hits.push(command));
+ await page.exposeFunction('__recordMeta', command => state.metaHits.push(command));
  page.on('pageerror', e=>state.errors.push(e.message));
  await page.route('**/*', async route => {
   const request=route.request(), url=new URL(request.url());
   if (url.hostname==='www.googletagmanager.com') {
    state.tags++;
    return route.fulfill({contentType:'application/javascript',body:`(() => { const record = c => { const a=Array.from(c); if(a[0]==='event') window.__recordAnalytics(a); }; const q=window.dataLayer; q.forEach(record); const push=q.push.bind(q); q.push=function(c){record(c);return push(c);}; })();`});
+  }
+  if (url.hostname==='connect.facebook.net') {
+   state.metaTags++;
+   return route.fulfill({contentType:'application/javascript',body:`(() => { const q = window.fbq?.queue || []; const rec = a => window.__recordMeta(Array.from(a)); q.forEach(rec); if (window.fbq) window.fbq.callMethod = (...args) => rec(args); })();`});
+  }
+  if (url.hostname==='www.facebook.com') {
+   state.metaHits.push(['network', url.pathname]);
+   return route.fulfill({status:204,body:''});
   }
   if (url.hostname==='static.cloudflareinsights.com') {
    state.traffic++;
@@ -70,9 +80,14 @@ async function setup(page, options = {}) {
  return state;
 }
 const named=(state,name)=>state.hits.filter(x=>x[1]===name);
+const metaTracked=(state,name)=>state.metaHits.filter(x=>x[0]==='track'&&x[1]===name);
 async function accept(page){
  if(!(await page.getByRole('region',{name:'Analytics cookie preferences'}).isVisible()))await page.getByRole('button',{name:'Cookie settings',exact:true}).click();
  await page.getByRole('button',{name:'Accept analytics',exact:true}).click();
+}
+async function acceptMarketing(page){
+ if(!(await page.getByRole('region',{name:'Analytics cookie preferences'}).isVisible()))await page.getByRole('button',{name:'Cookie settings',exact:true}).click();
+ await page.getByRole('button',{name:'Accept marketing',exact:true}).click();
 }
 async function navigate(page,route){await page.evaluate(p=>{history.pushState({},'',p);window.dispatchEvent(new PopStateEvent('popstate'));},route);}
 async function shipping(page){for(const [id,value] of Object.entries({fullName:'Private Shopper',email:'private@example.com',phone:'0771234567',address:'Private Street',city:'Colombo',postalCode:'00100'}))await page.locator('#'+id).fill(value);}
@@ -173,6 +188,9 @@ test('privacy policy describes verified payment, hashing, providers and separate
  for(const text of ['Cash on Delivery (COD) and Bank Transfer','salted bcrypt hash','Vercel and Railway','MongoDB Atlas','Cloudinary','Resend','Third-party courier services','country/region','two months','180 days','does not log or store IP addresses','at least 18 years old to purchase','separate from general website browsing','433/1, Kandy Road, Beligammana, Mawanella, Sri Lanka','+94 75 603 1924'])await expect(content).toContainText(text);
  for(const text of ['retained for 7 years','under 16 years','Business Partners','constitutes acceptance'])await expect(content).not.toContainText(text);
  await expect(content.getByRole('link',{name:'how Google uses information from sites and apps that use its services'})).toHaveAttribute('href','https://policies.google.com/technologies/partner-sites');
+ await expect(content).toContainText('Meta Platforms (Meta Pixel)');
+ await expect(content.getByRole('link',{name:"Meta's privacy policy"})).toHaveAttribute('href','https://www.facebook.com/privacy/policy/');
+ await expect(content).not.toContainText('Conversions API');
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
 });
 test('opt-out deletes actual browser GA cookies without removing the essential session cookie', async ({page,context}) => {
@@ -228,5 +246,188 @@ test('disabled analytics build hides consent banner and cookie settings across s
   await expect(page.getByRole('region',{name:'Analytics cookie preferences'})).toHaveCount(0);
   await expect(page.getByRole('button',{name:'Cookie settings'})).toHaveCount(0);
  }
- expect(state.tags).toBe(0);expect(state.hits).toEqual([]);expect(state.errors).toEqual([]);
+  expect(state.tags).toBe(0);expect(state.metaTags).toBe(0);expect(state.hits).toEqual([]);expect(state.metaHits).toEqual([]);expect(state.errors).toEqual([]);
+});
+
+test('Meta Pixel stays off before marketing opt-in, initializes once on consent, tracks sanitized events and COD/bank purchases, and excludes sensitive URLs', async ({page, context, browser}) => {
+ const state=await setup(page,{loggedIn:true});
+ await page.goto(origin+'/');
+ await expect.poll(()=>state.tags).toBe(1);
+ expect(state.metaTags).toBe(0);expect(state.metaHits).toEqual([]);
+ expect((await context.cookies(origin)).filter(c=>c.name==='_fbp'||c.name==='_fbc')).toHaveLength(0);
+
+ // GA4 opted out independently still lets Meta Pixel run once marketing is opted in.
+ await page.getByRole('button',{name:'Cookie settings',exact:true}).click();
+ await page.getByRole('button',{name:'Opt out of analytics',exact:true}).click();
+ await page.waitForLoadState();
+ await acceptMarketing(page);
+ await expect.poll(()=>state.metaTags).toBe(1);
+ await expect.poll(()=>metaTracked(state,'PageView').length).toBe(1);
+ expect(state.metaHits[0]).toEqual(['consent','revoke']);
+ expect(state.metaHits[1]).toEqual(['set','autoConfig',false,'2708545502919190']);
+ expect(state.metaHits[2]).toEqual(['init','2708545502919190']);
+ expect(state.metaHits[3]).toEqual(['consent','grant']);
+ expect(await page.evaluate(()=>window.fbq?.disablePushState)).toBe(true);
+
+ await navigate(page,'/product/fixture-phone');
+ await expect.poll(()=>metaTracked(state,'ViewContent').length).toBe(1);
+ expect(metaTracked(state,'ViewContent')[0][2]).toMatchObject({content_ids:[product._id],content_type:'product',currency:'LKR',value:1000});
+
+ await page.getByRole('button',{name:'ADD TO CART',exact:true}).click();
+ await expect.poll(()=>metaTracked(state,'AddToCart').length).toBe(1);
+
+ await page.getByRole('button',{name:'Open search'}).click();
+ await page.getByPlaceholder('Search...', {exact:true}).fill('iphone 16');
+ await expect.poll(()=>metaTracked(state,'Search').length).toBe(1);
+ expect(metaTracked(state,'Search')[0][2]).toEqual({search_string:'iphone 16'});
+
+ await page.evaluate(()=>{const a=document.createElement('a');a.href='https://wa.me/0771234567?text=private@example.com';a.onclick=e=>e.preventDefault();document.body.append(a);a.click();a.remove();});
+ await expect.poll(()=>metaTracked(state,'Contact').length).toBe(1);
+
+ await navigate(page,'/checkout');
+ await expect.poll(()=>metaTracked(state,'InitiateCheckout').length).toBe(1);
+ await shipping(page);
+ await page.getByRole('button',{name:'Place Order',exact:true}).click();
+ await expect.poll(()=>metaTracked(state,'AddPaymentInfo').length).toBe(1);
+ await expect.poll(()=>metaTracked(state,'Purchase').length).toBe(1);
+ expect(metaTracked(state,'Purchase')[0][2]).toMatchObject({content_ids:[product._id],content_type:'product',num_items:1,value:1000,currency:'LKR'});
+ expect(metaTracked(state,'Purchase')[0][3]).toEqual({eventID:'purchase_6975ca688bfcea629f5f52f5'});
+ await expect(page).toHaveURL(/\/order\//);
+ // Sensitive /order/ route must never emit a Meta PageView.
+ const pageViewsBeforeReload=metaTracked(state,'PageView').length;
+ await page.reload();
+ await page.waitForLoadState();
+ expect(metaTracked(state,'PageView').length).toBe(pageViewsBeforeReload);
+ expect(metaTracked(state,'Purchase').length).toBe(1);
+
+ // Bank transfer + failed order suppression + CompleteRegistration in a fresh Meta-enabled context.
+ const bankCtx=await browser.newContext();
+ const bankPage=await bankCtx.newPage();
+ const bankState=await setup(bankPage,{loggedIn:true,failOrder:true});
+ await bankPage.goto(origin+'/register');
+ await acceptMarketing(bankPage);
+ await bankPage.locator('form #name').fill('Private Shopper');
+ await bankPage.locator('#confirmPassword').fill('test-password-long');
+ await bankPage.locator('form #email').fill('private@example.com');
+ await bankPage.locator('form #password').fill('test-password-long');
+ await bankPage.locator('form button[type=submit]').click();
+ await expect(bankPage.locator('#verification-code')).toBeVisible();
+ await bankPage.locator('#verification-code').fill('123456');
+ await bankPage.locator('form button[type=submit]').click();
+ await expect.poll(()=>metaTracked(bankState,'CompleteRegistration').length).toBe(1);
+
+ await bankPage.goto(origin+'/checkout');
+ await shipping(bankPage);
+ await bankPage.locator('label[for="bank_transfer"]').click();
+ await bankPage.getByRole('button',{name:'Place Order',exact:true}).click();
+ await bankPage.locator('#transferProof').setInputFiles({name:'receipt.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-1.4 local fixture')});
+ await bankPage.getByRole('button',{name:'Confirm Transfer'}).click();
+ await expect(bankPage.getByText('Fixture failure')).toBeVisible();
+ expect(metaTracked(bankState,'Purchase')).toHaveLength(0);
+ bankState.failOrder=false;
+ await bankPage.getByRole('button',{name:'Place Order',exact:true}).click();
+ await bankPage.locator('#transferProof').setInputFiles({name:'receipt.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-1.4 local fixture')});
+ await bankPage.getByRole('button',{name:'Confirm Transfer'}).click();
+ await expect.poll(()=>metaTracked(bankState,'Purchase').length).toBe(1);
+ expect(metaTracked(bankState,'Purchase')[0][3]).toEqual({eventID:'purchase_6975ca688bfcea629f5f52f5'});
+ await bankCtx.close();
+
+ // Sensitive query params / hashes block Meta initialization even with consent granted.
+ const sensCtx=await browser.newContext();
+ const sensitive=await sensCtx.newPage();
+ const sensState=await setup(sensitive);
+ await sensitive.goto(origin+'/');
+ await acceptMarketing(sensitive);
+ await sensitive.goto(origin+'/?email=private@example.com&token=secret#private');
+ await expect.poll(()=>sensState.tags).toBe(2);
+ expect(sensState.metaTags).toBe(1);
+ await sensCtx.close();
+ expect(state.errors).toEqual([]);
+});
+
+test('Meta marketing withdrawal deletes _fbp/_fbc cookies, propagates across tabs, and keeps essential session cookie', async ({page, context}) => {
+ const state=await setup(page);
+ await page.goto(origin+'/');
+ await acceptMarketing(page);
+ await expect.poll(()=>state.metaTags).toBe(1);
+ await context.addCookies([
+  {name:'_fbp',value:'fb.1.12345',domain:'.evolexx.lk',path:'/',secure:true,expires:Math.floor(Date.now()/1000)+86400},
+  {name:'_fbc',value:'fb.1.67890',domain:'.evolexx.lk',path:'/',secure:true,expires:Math.floor(Date.now()/1000)+86400},
+  {name:'essential_fixture',value:'session',url:origin,secure:true,httpOnly:true},
+ ]);
+ const other=await context.newPage();
+ const second=await setup(other);
+ await other.goto(origin+'/');
+ await expect.poll(()=>second.metaTags).toBe(1);
+ await page.getByRole('button',{name:'Cookie settings',exact:true}).click();
+ await page.getByRole('button',{name:'Withdraw marketing consent',exact:true}).click();
+ await expect.poll(()=>page.evaluate(k=>JSON.parse(localStorage.getItem(k)).value,marketingKey)).toBe('denied');
+ await expect.poll(async()=> (await context.cookies(origin)).filter(c=>c.name==='_fbp'||c.name==='_fbc').length).toBe(0);
+ expect((await context.cookies(origin)).some(c=>c.name==='essential_fixture')).toBe(true);
+ await expect.poll(()=>other.evaluate(()=>!window.fbq && !document.getElementById('evolexx-meta-pixel'))).toBe(true);
+ await other.reload();
+ expect(second.metaTags).toBe(1);
+ await other.close();
+});
+
+test('in-flight Meta script withdrawal sends no events, Meta errors never break GA4/checkout, and repeated order responses never duplicate Purchase', async ({page, context, browser}) => {
+ let releaseMetaScript;
+ const delayedScript = new Promise(resolve => { releaseMetaScript = resolve; });
+ const state = await setup(page, { loggedIn: true });
+ await page.route('https://connect.facebook.net/**', async route => {
+  state.metaTags++;
+  await delayedScript;
+  return route.fulfill({
+   contentType: 'application/javascript',
+   body: `(() => { const q = window.fbq?.queue || []; const rec = a => window.__recordMeta(Array.from(a)); q.forEach(rec); if (window.fbq) window.fbq.callMethod = (...args) => rec(args); })();`,
+  });
+ });
+
+ await page.goto(origin + '/');
+ await acceptMarketing(page);
+ await expect.poll(() => state.metaTags).toBe(1);
+ // Withdraw before external fbevents.js resolves.
+ await page.getByRole('button', { name: 'Cookie settings', exact: true }).click();
+ await page.getByRole('button', { name: 'Withdraw marketing consent', exact: true }).click();
+ releaseMetaScript();
+ await page.waitForLoadState();
+ expect(metaTracked(state, 'PageView')).toHaveLength(0);
+
+ // Re-accept marketing, place an order, and confirm repeated identical order submission never duplicates Purchase.
+ await acceptMarketing(page);
+ await expect.poll(() => metaTracked(state, 'PageView').length).toBe(1);
+ await navigate(page, '/checkout');
+ await shipping(page);
+ await page.getByRole('button', { name: 'Place Order', exact: true }).click();
+ await expect(page).toHaveURL(/\/order\//);
+ await expect.poll(() => metaTracked(state, 'Purchase').length).toBe(1);
+
+ const dupPage = await context.newPage();
+ const dupState = await setup(dupPage, { loggedIn: true });
+ await dupPage.goto(origin + '/checkout');
+ await shipping(dupPage);
+ await dupPage.getByRole('button', { name: 'Place Order', exact: true }).click();
+ await expect(dupPage).toHaveURL(/\/order\//);
+ expect(dupState.writes).toBe(1);
+ expect(metaTracked(dupState, 'Purchase')).toHaveLength(0);
+
+ // Meta callMethod throwing during AddToCart/Purchase never blocks GA4, cart, or checkout.
+ await dupPage.close();
+ const errCtx = await browser.newContext();
+ const errPage = await errCtx.newPage();
+ const errState = await setup(errPage, { loggedIn: true });
+ await errPage.goto(origin + '/product/fixture-phone');
+ await acceptMarketing(errPage);
+ await expect.poll(() => errState.metaTags).toBe(1);
+ await errPage.evaluate(() => { if (window.fbq) window.fbq.callMethod = () => { throw new Error('Simulated Meta failure'); }; });
+ await errPage.getByRole('button', { name: 'ADD TO CART', exact: true }).click();
+ await expect.poll(() => named(errState, 'add_to_cart').length).toBe(1);
+ await navigate(errPage, '/checkout');
+ await shipping(errPage);
+ await errPage.getByRole('button', { name: 'Place Order', exact: true }).click();
+ await expect(errPage).toHaveURL(/\/order\//);
+ await expect.poll(() => named(errState, 'purchase').length).toBe(1);
+ expect(errState.errors).toEqual([]);
+ expect(state.errors).toEqual([]);
+ await errCtx.close();
 });
