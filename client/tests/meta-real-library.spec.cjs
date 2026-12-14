@@ -156,11 +156,28 @@ async function setupRealHarness(page, options = {}) {
   return state;
 }
 
-async function acceptMarketing(page) {
-  if (!(await page.getByRole('region', { name: 'Analytics cookie preferences' }).isVisible())) {
+async function openPreferences(page) {
+  const dialog = page.getByRole('dialog', { name: 'Cookie & privacy preferences' });
+  if (!(await dialog.isVisible())) {
     await page.getByRole('button', { name: 'Cookie settings', exact: true }).click();
   }
-  await page.getByRole('button', { name: 'Accept marketing', exact: true }).click();
+  return dialog;
+}
+
+async function setMarketing(page, enabled) {
+  await openPreferences(page);
+  const sw = page.getByTestId('marketing-toggle');
+  const checked = (await sw.getAttribute('aria-checked')) === 'true';
+  if (checked !== enabled) await sw.click();
+  await page.getByTestId('save-cookie-preferences').click();
+}
+
+async function acceptMarketing(page) {
+  await setMarketing(page, true);
+}
+
+async function withdrawMarketing(page) {
+  await setMarketing(page, false);
 }
 
 async function navigate(page, route) {
@@ -236,8 +253,7 @@ test(`real fbevents.js (${fbeventsVersion}): delayed script withdrawal leaves ze
   await acceptMarketing(page);
   await expect.poll(() => state.fbeventsRequests).toBe(1);
 
-  await page.getByRole('button', { name: 'Cookie settings', exact: true }).click();
-  await page.getByRole('button', { name: 'Withdraw marketing consent', exact: true }).click();
+  await withdrawMarketing(page);
   release();
   await page.waitForLoadState('domcontentloaded');
   await page.waitForTimeout(300);

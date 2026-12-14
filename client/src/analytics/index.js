@@ -22,6 +22,7 @@ export const metaPixel = createMetaPixel({
   production: import.meta.env.PROD,
   deployment: process.env.REACT_APP_DEPLOYMENT_ENV,
   enabled: process.env.REACT_APP_META_PIXEL_ENABLED === 'true',
+  consentMode: process.env.REACT_APP_META_PIXEL_CONSENT_MODE,
 });
 
 // Dispatch shared storefront triggers independently to GA4 and Meta Pixel.

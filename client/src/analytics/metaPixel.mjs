@@ -122,7 +122,8 @@ const toMetaContents = (items = []) => {
   };
 };
 
-export function createMetaPixel({ win, pixelId = '', production = false, deployment = '', enabled = false }) {
+export function createMetaPixel({ win, pixelId = '', production = false, deployment = '', enabled = false, consentMode = 'opt-in' }) {
+  const mode = consentMode === 'opt-out' ? 'opt-out' : 'opt-in';
   let scriptStarted = false;
   let scriptLoading = false;
   let loaded = false;
@@ -153,14 +154,16 @@ export function createMetaPixel({ win, pixelId = '', production = false, deploym
         && ['granted', 'denied'].includes(value.value)) {
         return value.value;
       }
-    } catch { /* Missing or blocked storage means not opted in. */ }
+    } catch { /* Missing or blocked storage means unset preference. */ }
     return null;
   };
+
+  const consented = () => (mode === 'opt-out' ? preference() !== 'denied' : preference() === 'granted');
 
   const allowed = () => !revoked
     && !failed
     && supported()
-    && preference() === 'granted'
+    && consented()
     && !win.navigator?.webdriver
     && safeMetaContext(win);
 
@@ -299,7 +302,7 @@ export function createMetaPixel({ win, pixelId = '', production = false, deploym
   };
 
   function guardInactive(reloadOnExpiry = false) {
-    if (scriptStarted && preference() !== 'granted') {
+    if (scriptStarted && !consented()) {
       stop(reloadOnExpiry);
       return;
     }
@@ -467,18 +470,23 @@ export function createMetaPixel({ win, pixelId = '', production = false, deploym
     if (scriptStarted && reload) win.location.reload();
   }
 
-  const consent = (value) => {
+  const consent = (value, options = {}) => {
     if (!['granted', 'denied'].includes(value)) return false;
+    const { reload = true } = options;
     let saved = false;
     try {
       win.localStorage.setItem(MARKETING_CONSENT_KEY, JSON.stringify({ version: 1, value, time: Date.now() }));
       saved = true;
     } catch { /* Withdrawal still stops Meta on this page if storage fails. */ }
-    if (value === 'denied') stop(saved);
+    if (value === 'denied') stop(saved && reload);
     else if (saved) {
+      const wasStopped = revoked || failed;
       revoked = false;
-      if (scriptStarted) win.location.reload();
-      else page();
+      if (scriptStarted && wasStopped) {
+        if (reload) win.location.reload();
+      } else {
+        page();
+      }
     }
     return saved;
   };
@@ -487,7 +495,9 @@ export function createMetaPixel({ win, pixelId = '', production = false, deploym
     Object.entries({
       enabled: active,
       supported,
+      consentMode: () => mode,
       preference,
+      consented,
       consent,
       page,
       event,

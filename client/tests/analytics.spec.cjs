@@ -1,22 +1,25 @@
 const { test, expect } = require('@playwright/test');
 const fs = require('node:fs');
 const path = require('node:path');
-let build, disabledBuild;
+let build, disabledBuild, optOutBuild;
 test.beforeAll(() => {
  const viteBin = path.join(path.dirname(require.resolve('vite/package.json')), 'bin/vite.js');
- const runBuild = (outDir, enabled) => require('node:child_process').execFileSync(process.execPath, [viteBin, 'build', '--outDir', outDir], {
+ const runBuild = (outDir, enabled, extra = {}) => require('node:child_process').execFileSync(process.execPath, [viteBin, 'build', '--outDir', outDir], {
   cwd: path.resolve(__dirname, '..'),
-  env: { ...process.env, VERCEL_ENV: 'production', REACT_APP_ANALYTICS_ENABLED: enabled, REACT_APP_GA_MEASUREMENT_ID: 'G-N5KYTFYYG9', REACT_APP_CLOUDFLARE_WEB_ANALYTICS_TOKEN: 'a'.repeat(32), REACT_APP_META_PIXEL_ID: '2708545502919190', REACT_APP_META_PIXEL_ENABLED: enabled },
+  env: { ...process.env, VERCEL_ENV: 'production', REACT_APP_ANALYTICS_ENABLED: enabled, REACT_APP_GA_MEASUREMENT_ID: 'G-N5KYTFYYG9', REACT_APP_CLOUDFLARE_WEB_ANALYTICS_TOKEN: 'a'.repeat(32), REACT_APP_META_PIXEL_ID: '2708545502919190', REACT_APP_META_PIXEL_ENABLED: enabled, ...extra },
   stdio: 'pipe',
  });
  build = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'evolexx-ga4-tests-'));
  disabledBuild = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'evolexx-ga4-disabled-'));
+ optOutBuild = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'evolexx-meta-optout-'));
  runBuild(build, 'true');
  runBuild(disabledBuild, 'false');
+ runBuild(optOutBuild, 'true', { REACT_APP_META_PIXEL_CONSENT_MODE: 'opt-out' });
 });
 test.afterAll(() => {
  if (build) fs.rmSync(build, { recursive: true, force: true });
  if (disabledBuild) fs.rmSync(disabledBuild, { recursive: true, force: true });
+ if (optOutBuild) fs.rmSync(optOutBuild, { recursive: true, force: true });
 });
 const product = { _id: '6975ca688bfcea629f5f52f4', name: 'Fixture phone', slug: 'fixture-phone', category: 'Electronics', price: 1000, stock: 3, images: ['/logo192.png'], reviews: [], details: { brand: 'Apple' }, description: 'Fixture description', variations: [] };
 const user = { _id: '6975ca688bfcea629f5f52f1', name: 'Private Shopper', email: 'private@example.com', token: 'user-session' };
@@ -97,14 +100,26 @@ async function setup(page, options = {}) {
 }
 const named=(state,name)=>state.hits.filter(x=>x[1]===name);
 const metaTracked=(state,name)=>state.metaHits.filter(x=>x[0]==='track'&&x[1]===name);
-async function accept(page){
- if(!(await page.getByRole('region',{name:'Analytics cookie preferences'}).isVisible()))await page.getByRole('button',{name:'Cookie settings',exact:true}).click();
- await page.getByRole('button',{name:'Accept analytics',exact:true}).click();
+async function openPreferences(page){
+ const dialog=page.getByRole('dialog',{name:'Cookie & privacy preferences'});
+ if(!(await dialog.isVisible()))await page.getByRole('button',{name:'Cookie settings',exact:true}).click();
+ return dialog;
 }
-async function acceptMarketing(page){
- if(!(await page.getByRole('region',{name:'Analytics cookie preferences'}).isVisible()))await page.getByRole('button',{name:'Cookie settings',exact:true}).click();
- await page.getByRole('button',{name:'Accept marketing',exact:true}).click();
+async function setSwitch(page,testId,target){
+ const sw=page.getByTestId(testId);
+ const checked=(await sw.getAttribute('aria-checked'))==='true';
+ if(checked!==target)await sw.click();
 }
+async function savePreferences(page,{ga,meta}={}){
+ await openPreferences(page);
+ if(typeof ga==='boolean')await setSwitch(page,'analytics-toggle',ga);
+ if(typeof meta==='boolean')await setSwitch(page,'marketing-toggle',meta);
+ await page.getByTestId('save-cookie-preferences').click();
+}
+async function accept(page){ await savePreferences(page,{ga:true}); }
+async function optOutAnalytics(page){ await savePreferences(page,{ga:false}); }
+async function acceptMarketing(page){ await savePreferences(page,{meta:true}); }
+async function withdrawMarketing(page){ await savePreferences(page,{meta:false}); }
 async function navigate(page,route){await page.evaluate(p=>{history.pushState({},'',p);window.dispatchEvent(new PopStateEvent('popstate'));},route);}
 async function shipping(page){for(const [id,value] of Object.entries({fullName:'Private Shopper',email:'private@example.com',phone:'0771234567',address:'Private Street',city:'Colombo',postalCode:'00100'}))await page.locator('#'+id).fill(value);}
 function privateFree(state){const text=JSON.stringify(state.hits);for(const value of ['private@example.com','Private Shopper','0771234567','Private Street','secret-token','receipt.pdf','bankTransferProof','user-session'])expect(text).not.toContain(value);}
@@ -112,13 +127,13 @@ function privateFree(state){const text=JSON.stringify(state.hits);for(const valu
 test('auto-loads GA4 without clicking accept; SPA URLs are sanitized; opt-out stops tracking and persists',async({page})=>{
  const state=await setup(page);
  await page.goto(origin+'/?email=private@example.com&utm_campaign=secret-token#private');
- await expect(page.getByRole('region',{name:'Analytics cookie preferences'})).toBeHidden();
+ await expect(page.getByRole('dialog',{name:'Cookie & privacy preferences'})).toBeHidden();
  await expect.poll(()=>state.traffic).toBe(1);
  await expect.poll(()=>named(state,'page_view').length).toBe(1);expect(state.tags).toBe(1);
  await navigate(page,'/product/fixture-phone?token=secret-token');
  await expect.poll(()=>named(state,'view_item').length).toBe(1);expect(named(state,'page_view').at(-1)[2].page_location).toBe(origin+'/product/item');
  await navigate(page,'/cart');await expect.poll(()=>named(state,'page_view').length).toBe(3);expect(state.tags).toBe(1);privateFree(state);
- await page.getByRole('button',{name:'Cookie settings',exact:true}).click();await page.getByRole('button',{name:'Opt out of analytics'}).click();
+ await optOutAnalytics(page);
  await expect.poll(()=>page.evaluate(k=>JSON.parse(localStorage.getItem(k)).value,consentKey)).toBe('denied');
  await page.waitForLoadState();await page.reload();expect(state.tags).toBe(1);
  await accept(page);await expect.poll(()=>state.tags).toBe(2);expect(state.errors).toEqual([]);
@@ -150,7 +165,7 @@ for(const method of ['cod','bank_transfer'])test(`${method} checkout sends one p
 test('failed checkout and opted-out success never send a purchase; shopping still works',async({page})=>{
  const state=await setup(page,{loggedIn:true,failOrder:true});await page.goto(origin+'/checkout');await shipping(page);await page.getByRole('button',{name:'Place Order',exact:true}).click();
  await expect(page.getByText('Fixture failure')).toBeVisible();expect(named(state,'purchase')).toHaveLength(0);expect(state.cart).toHaveLength(1);
- await page.getByRole('button',{name:'Cookie settings',exact:true}).click();await page.getByRole('button',{name:'Opt out of analytics'}).click();await page.waitForLoadState();
+ await optOutAnalytics(page);await page.waitForLoadState();
  state.failOrder=false;await shipping(page);await page.getByRole('button',{name:'Place Order',exact:true}).click();await expect(page).toHaveURL(/\/order\//);expect(state.writes).toBe(2);expect(named(state,'purchase')).toHaveLength(0);
 });
 test('cart, product clicks and custom contact events use safe payloads without clicking accept',async({page})=>{
@@ -175,11 +190,12 @@ test('search reports safe terms, zero results and product selection without free
 });
 test('opt-out propagates across tabs and mobile preference controls fit the viewport',async({page,context})=>{
  await page.setViewportSize({width:390,height:844});const state=await setup(page);await page.goto(origin+'/');
- const region=page.getByRole('region',{name:'Analytics cookie preferences'});await expect(region).toBeHidden();
- await page.getByRole('button',{name:'Cookie settings',exact:true}).click();await expect(region).toBeVisible();
- const box=await region.boundingBox();expect(box.x).toBeGreaterThanOrEqual(0);expect(box.x+box.width).toBeLessThanOrEqual(390);await page.screenshot({path:'/tmp/evolexx-batch3-consent-mobile.png'});
+ const dialog=page.getByRole('dialog',{name:'Cookie & privacy preferences'});await expect(dialog).toBeHidden();
+ await page.getByRole('button',{name:'Cookie settings',exact:true}).click();await expect(dialog).toBeVisible();
+ const box=await dialog.boundingBox();expect(box.x).toBeGreaterThanOrEqual(0);expect(box.x+box.width).toBeLessThanOrEqual(390);
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
  await expect.poll(()=>state.tags).toBe(1);const other=await context.newPage();const second=await setup(other);await other.goto(origin+'/');await expect.poll(()=>second.tags).toBe(1);
- await page.getByRole('button',{name:'Opt out of analytics'}).click();
+ await optOutAnalytics(page);
  await expect.poll(()=>other.evaluate(k=>JSON.parse(localStorage.getItem(k)).value,consentKey)).toBe('denied');
  await expect.poll(()=>other.evaluate(()=>!!window.gtag)).toBe(false);
  await other.reload();expect(second.tags).toBe(1);expect(state.errors).toEqual([]);await other.close();
@@ -197,8 +213,7 @@ test('changing product/category routes does not count stale data as a new view',
 
 test('privacy policy describes verified payment, hashing, providers and separate retention periods', async ({page}) => {
  await setup(page);await page.setViewportSize({width:390,height:844});await page.goto(origin+'/privacy-policy');
- await page.getByRole('button',{name:'Cookie settings',exact:true}).click();
- await page.getByRole('button',{name:'Opt out of analytics'}).click();
+ await optOutAnalytics(page);
  const content=page.locator('.legal-content');await expect(content).toBeVisible();
  await expect(content.getByRole('link',{name:'evolexxlk@gmail.com',exact:true})).toHaveAttribute('href','mailto:evolexxlk@gmail.com');
  for(const text of ['Cash on Delivery (COD) and Bank Transfer','salted bcrypt hash','Vercel and Railway','MongoDB Atlas','Cloudinary','Resend','Third-party courier services','country/region','two months','180 days','does not log or store IP addresses','at least 18 years old to purchase','separate from general website browsing','433/1, Kandy Road, Beligammana, Mawanella, Sri Lanka','+94 75 603 1924'])await expect(content).toContainText(text);
@@ -217,7 +232,7 @@ test('opt-out deletes actual browser GA cookies without removing the essential s
   {name:'_ga_N5KYTFYYG9',value:'fixture',domain:'.evolexx.lk',path:'/',secure:true,expires:Math.floor(Date.now()/1000)+180*86400},
   {name:'essential_fixture',value:'session',url:origin,secure:true,httpOnly:true},
  ]);
- await page.getByRole('button',{name:'Cookie settings',exact:true}).click();await page.getByRole('button',{name:'Opt out of analytics'}).click();
+ await optOutAnalytics(page);
  await expect.poll(async()=> (await context.cookies(origin)).filter(c=>c.name.startsWith('_ga')).length).toBe(0);
  expect((await context.cookies(origin)).some(c=>c.name==='essential_fixture')).toBe(true);
 });
@@ -259,7 +274,7 @@ test('disabled analytics build hides consent banner and cookie settings across s
  const state=await setup(page,{rootDir:disabledBuild,loggedIn:true});
  for(const route of ['/','/cart','/checkout','/login','/contact']){
   await page.goto(origin+route);
-  await expect(page.getByRole('region',{name:'Analytics cookie preferences'})).toHaveCount(0);
+  await expect(page.getByRole('dialog',{name:'Cookie & privacy preferences'})).toHaveCount(0);
   await expect(page.getByRole('button',{name:'Cookie settings'})).toHaveCount(0);
  }
   expect(state.tags).toBe(0);expect(state.metaTags).toBe(0);expect(state.hits).toEqual([]);expect(state.metaHits).toEqual([]);expect(state.errors).toEqual([]);
@@ -273,8 +288,7 @@ test('Meta Pixel stays off before marketing opt-in, initializes once on consent,
  expect((await context.cookies(origin)).filter(c=>c.name==='_fbp'||c.name==='_fbc')).toHaveLength(0);
 
  // GA4 opted out independently still lets Meta Pixel run once marketing is opted in.
- await page.getByRole('button',{name:'Cookie settings',exact:true}).click();
- await page.getByRole('button',{name:'Opt out of analytics',exact:true}).click();
+ await optOutAnalytics(page);
  await page.waitForLoadState();
  await acceptMarketing(page);
  await expect.poll(()=>state.metaTags).toBe(1);
@@ -375,8 +389,7 @@ test('Meta marketing withdrawal deletes _fbp/_fbc cookies, propagates across tab
  const second=await setup(other);
  await other.goto(origin+'/');
  await expect.poll(()=>second.metaTags).toBe(1);
- await page.getByRole('button',{name:'Cookie settings',exact:true}).click();
- await page.getByRole('button',{name:'Withdraw marketing consent',exact:true}).click();
+ await withdrawMarketing(page);
  await expect.poll(()=>page.evaluate(k=>JSON.parse(localStorage.getItem(k)).value,marketingKey)).toBe('denied');
  await expect.poll(async()=> (await context.cookies(origin)).filter(c=>c.name==='_fbp'||c.name==='_fbc').length).toBe(0);
  expect((await context.cookies(origin)).some(c=>c.name==='essential_fixture')).toBe(true);
@@ -403,8 +416,7 @@ test('in-flight Meta script withdrawal sends no events, Meta errors never break 
  await acceptMarketing(page);
  await expect.poll(() => state.metaTags).toBe(1);
  // Withdraw before external fbevents.js resolves.
- await page.getByRole('button', { name: 'Cookie settings', exact: true }).click();
- await page.getByRole('button', { name: 'Withdraw marketing consent', exact: true }).click();
+ await withdrawMarketing(page);
  releaseMetaScript();
  await page.waitForLoadState();
  expect(metaTracked(state, 'PageView')).toHaveLength(0);
@@ -522,4 +534,69 @@ test('delayed script handles private navigation, round-trip re-entry, mid-flight
  expect(s4.traffic).toBe(1);
  expect(s4.errors).toEqual([]);
  await ctx4.close();
+});
+
+test('Meta opt-out mode operates behind feature flag, preserves previous declines, removes cookies on opt-out, and updates Privacy Policy', async ({ page, context }) => {
+ const state = await setup(page, { rootDir: optOutBuild });
+ await page.goto(origin + '/');
+ await expect.poll(() => state.metaTags).toBe(1);
+ await expect.poll(() => metaTracked(state, 'PageView').length).toBe(1);
+
+ await openPreferences(page);
+ await expect(page.getByTestId('marketing-toggle')).toHaveAttribute('aria-checked', 'true');
+ await expect(page.getByTestId('cookie-preferences-modal')).toContainText('unless switched off here');
+ await page.getByRole('button', { name: 'Close', exact: true }).click();
+
+ await context.addCookies([
+  { name: '_fbp', value: 'fb.1.99999', domain: '.evolexx.lk', path: '/', secure: true, expires: Math.floor(Date.now() / 1000) + 86400 },
+  { name: '_fbc', value: 'fb.1.88888', domain: '.evolexx.lk', path: '/', secure: true, expires: Math.floor(Date.now() / 1000) + 86400 },
+ ]);
+ await withdrawMarketing(page);
+ await expect.poll(() => page.evaluate(k => JSON.parse(localStorage.getItem(k)).value, marketingKey)).toBe('denied');
+ await expect.poll(async () => (await context.cookies(origin)).filter(c => c.name === '_fbp' || c.name === '_fbc').length).toBe(0);
+
+ // Reloading must NEVER override the visitor's prior marketing decline in opt-out mode.
+ await page.reload();
+ await page.waitForLoadState();
+ expect(state.metaTags).toBe(1);
+ await openPreferences(page);
+ await expect(page.getByTestId('marketing-toggle')).toHaveAttribute('aria-checked', 'false');
+
+ await page.getByRole('link', { name: 'Privacy policy', exact: true }).click();
+ await expect(page.locator('.legal-content')).toContainText('operates on public storefront and checkout pages unless you switch Marketing & advertising off');
+ expect(state.errors).toEqual([]);
+});
+
+test('glassmorphism cookie modal supports Escape, keyboard switches, backdrop close, and unobstructed desktop/mobile layout', async ({ page }) => {
+ await setup(page);
+ await page.goto(origin + '/');
+ const trigger = page.getByTestId('cookie-settings-trigger');
+ await expect(trigger).toBeVisible();
+ await trigger.focus();
+ await page.keyboard.press('Enter');
+ const dialog = page.getByTestId('cookie-preferences-modal');
+ await expect(dialog).toBeVisible();
+
+ // Backdrop click closes without saving changes.
+ await page.getByTestId('marketing-toggle').focus();
+ await page.keyboard.press('Space');
+ await expect(page.getByTestId('marketing-toggle')).toHaveAttribute('aria-checked', 'true');
+ await page.locator('.analytics-backdrop').click({ position: { x: 10, y: 10 } });
+ await expect(dialog).toBeHidden();
+ expect(await page.evaluate(k => localStorage.getItem(k), marketingKey)).toBeNull();
+
+ // Escape closes and restores focus to the trigger button.
+ await trigger.click();
+ await expect(dialog).toBeVisible();
+ await page.keyboard.press('Escape');
+ await expect(dialog).toBeHidden();
+ await expect(trigger).toBeFocused();
+
+ // Frosted glassmorphism blur and desktop positioning at bottom-left.
+ const triggerStyle = await trigger.evaluate(el => {
+  const cs = getComputedStyle(el);
+  return { backdropFilter: cs.backdropFilter || cs.webkitBackdropFilter, borderRadius: cs.borderRadius, left: el.getBoundingClientRect().left };
+ });
+ expect(triggerStyle.backdropFilter).toContain('blur(');
+ expect(triggerStyle.left).toBeLessThan(40);
 });

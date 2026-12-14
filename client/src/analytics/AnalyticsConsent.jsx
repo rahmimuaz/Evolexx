@@ -1,4 +1,4 @@
-import React, { useEffect, useLayoutEffect, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useLocation, Link } from 'react-router-dom';
 import {
   analytics,
@@ -9,13 +9,42 @@ import {
 } from './index';
 import './AnalyticsConsent.css';
 
+function CookieIcon() {
+  return (
+    <svg
+      className="analytics-cookie-icon"
+      viewBox="0 0 24 24"
+      width="16"
+      height="16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.75"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M12 2a10 10 0 1 0 10 10 4 4 0 0 1-5-5 4 4 0 0 1-5-5" />
+      <circle cx="8.5" cy="9.5" r="1" fill="currentColor" stroke="none" />
+      <circle cx="15" cy="14" r="1" fill="currentColor" stroke="none" />
+      <circle cx="9.5" cy="15.5" r="1" fill="currentColor" stroke="none" />
+      <circle cx="13" cy="18" r="0.85" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
+
 export default function AnalyticsConsent() {
   const gaActive = analytics.enabled();
   const metaActive = metaPixel.enabled();
   const active = gaActive || metaActive;
+  const metaOptOut = metaPixel.consentMode() === 'opt-out';
   const { pathname } = useLocation();
   const [open, setOpen] = useState(false);
   const [error, setError] = useState(false);
+  const [draftGa, setDraftGa] = useState(() => analytics.preference() !== 'denied');
+  const [draftMeta, setDraftMeta] = useState(() => metaPixel.consented());
+  const triggerRef = useRef(null);
+  const closeButtonRef = useRef(null);
+  const wasOpenRef = useRef(false);
 
   useEffect(() => { automaticTraffic.start(); }, []);
   useLayoutEffect(() => { if (active) analytics.page(); }, [active, pathname]);
@@ -28,7 +57,7 @@ export default function AnalyticsConsent() {
         else { analytics.page(); window.dispatchEvent(new Event('evolexx-consent')); }
       }
       if ((e.key === MARKETING_CONSENT_KEY || e.key === null) && metaActive) {
-        if (metaPixel.preference() !== 'granted') metaPixel.stop();
+        if (!metaPixel.consented()) metaPixel.stop();
         else { metaPixel.page(); window.dispatchEvent(new Event('evolexx-consent')); }
       }
       setOpen(false);
@@ -52,10 +81,60 @@ export default function AnalyticsConsent() {
     };
   }, [active, gaActive, metaActive]);
 
+  useEffect(() => {
+    if (open) {
+      wasOpenRef.current = true;
+      closeButtonRef.current?.focus();
+      const onKeyDown = (e) => {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          setOpen(false);
+        }
+      };
+      window.addEventListener('keydown', onKeyDown);
+      return () => window.removeEventListener('keydown', onKeyDown);
+    }
+    if (wasOpenRef.current) {
+      wasOpenRef.current = false;
+      triggerRef.current?.focus();
+    }
+    return undefined;
+  }, [open]);
+
   if (!active) return null;
 
-  const choose = (controller, value) => {
-    const saved = controller.consent(value);
+  const openModal = () => {
+    setDraftGa(analytics.preference() !== 'denied');
+    setDraftMeta(metaPixel.consented());
+    setError(false);
+    setOpen(true);
+  };
+
+  const closeModal = () => {
+    setError(false);
+    setOpen(false);
+  };
+
+  const savePreferences = () => {
+    const gaTarget = draftGa ? 'granted' : 'denied';
+    const metaTarget = draftMeta ? 'granted' : 'denied';
+    const gaCurrent = analytics.preference() !== 'denied';
+    const gaStopping = gaActive && gaTarget === 'denied' && (gaCurrent || analytics.preference() === 'denied');
+    let saved = true;
+
+    if (gaActive && gaTarget === 'granted') {
+      saved = analytics.consent('granted') && saved;
+    }
+    if (metaActive && metaTarget === 'granted') {
+      saved = metaPixel.consent('granted', { reload: !gaStopping }) && saved;
+    }
+    if (metaActive && metaTarget === 'denied') {
+      saved = metaPixel.consent('denied', { reload: !gaStopping }) && saved;
+    }
+    if (gaActive && gaTarget === 'denied') {
+      saved = analytics.consent('denied') && saved;
+    }
+
     setError(!saved);
     if (saved) {
       setOpen(false);
@@ -63,49 +142,139 @@ export default function AnalyticsConsent() {
     }
   };
 
-  const gaPref = analytics.preference();
-  const metaPref = metaPixel.preference();
+  return (
+    <>
+      {!open && (
+        <button
+          ref={triggerRef}
+          className="analytics-settings"
+          type="button"
+          aria-expanded={false}
+          aria-haspopup="dialog"
+          data-testid="cookie-settings-trigger"
+          onClick={openModal}
+        >
+          <CookieIcon />
+          <span>Cookie settings</span>
+        </button>
+      )}
+      {open && (
+        <div
+          className="analytics-backdrop"
+          onClick={(e) => { if (e.target === e.currentTarget) closeModal(); }}
+        >
+          <section
+            className="analytics-consent"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="cookie-preferences-title"
+            data-testid="cookie-preferences-modal"
+          >
+            <div className="analytics-modal-header">
+              <div className="analytics-title-wrap">
+                <span className="analytics-badge" aria-hidden="true">
+                  <CookieIcon />
+                </span>
+                <div>
+                  <h2 id="cookie-preferences-title">Cookie &amp; privacy preferences</h2>
+                  <p className="analytics-subtitle">Choose how EVOLEXX uses analytics and optional marketing cookies.</p>
+                </div>
+              </div>
+              <button
+                ref={closeButtonRef}
+                className="analytics-icon-close"
+                type="button"
+                aria-label="Close cookie preferences"
+                onClick={closeModal}
+              >
+                &times;
+              </button>
+            </div>
 
-  return <>
-    {!open && <button className="analytics-settings" type="button" aria-expanded={false} onClick={() => setOpen(true)}>Cookie settings</button>}
-    {open && <section className="analytics-consent" role="region" aria-label="Analytics cookie preferences">
-      <h2>Cookie &amp; privacy preferences</h2>
+            {gaActive && (
+              <div className="analytics-group">
+                <div className="analytics-group-header">
+                  <div className="analytics-group-title">
+                    <h3 id="analytics-group-heading">Analytics cookies (Google Analytics)</h3>
+                    <span className={`analytics-status ${draftGa ? 'on' : 'off'}`}>
+                      {draftGa ? 'ON' : 'OFF'}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={draftGa}
+                    aria-labelledby="analytics-group-heading"
+                    data-testid="analytics-toggle"
+                    className={`analytics-switch ${draftGa ? 'on' : 'off'}`}
+                    onClick={() => setDraftGa(prev => !prev)}
+                  >
+                    <span className="analytics-switch-thumb" aria-hidden="true" />
+                  </button>
+                </div>
+                <p>
+                  EVOLEXX uses Google Analytics to understand visits and shopping activity unless switched off here.{' '}
+                  {automaticTraffic.enabled() && 'Cookie-free visit counts are collected separately. '}
+                  Shopping works either way; turning this off reloads the page and removes analytics cookies.
+                </p>
+              </div>
+            )}
 
-      {gaActive && <div className="analytics-group">
-        <div className="analytics-group-header">
-          <h3>Analytics cookies (Google Analytics)</h3>
-          <span className={`analytics-status ${gaPref === 'denied' ? 'off' : 'on'}`}>
-            {gaPref === 'denied' ? 'Opted out' : 'On'}
-          </span>
-        </div>
-        <p>EVOLEXX uses Google Analytics to understand visits and shopping activity unless you opt out here. {automaticTraffic.enabled() && 'Cookie-free visit counts are collected separately. '}Shopping works either way. You can opt out or re-enable Google Analytics at any time; opting out reloads this page to stop Google Analytics.</p>
-        <div className="analytics-actions">
-          <button type="button" onClick={() => choose(analytics, 'granted')}>Accept analytics</button>
-          <button type="button" onClick={() => choose(analytics, 'denied')}>Opt out of analytics</button>
-        </div>
-      </div>}
+            {metaActive && (
+              <div className="analytics-group">
+                <div className="analytics-group-header">
+                  <div className="analytics-group-title">
+                    <h3 id="marketing-group-heading">Marketing &amp; advertising (Meta Pixel)</h3>
+                    <span className={`analytics-status ${draftMeta ? 'on' : 'off'}`}>
+                      {draftMeta ? 'ON' : 'OFF'}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={draftMeta}
+                    aria-labelledby="marketing-group-heading"
+                    data-testid="marketing-toggle"
+                    className={`analytics-switch ${draftMeta ? 'on' : 'off'}`}
+                    onClick={() => setDraftMeta(prev => !prev)}
+                  >
+                    <span className="analytics-switch-thumb" aria-hidden="true" />
+                  </button>
+                </div>
+                <p>
+                  {metaOptOut
+                    ? 'Meta Pixel measures public store visits, product interest and completed orders for EVOLEXX advertising unless switched off here, without automatic form collection. Turning it off reloads this page and removes Meta cookies.'
+                    : 'Optional Meta Pixel is off by default and only loads if you turn this on and save preferences. It measures public store visits, product interest and completed orders without automatic form collection. Turning it off reloads this page and removes Meta cookies.'}
+                </p>
+              </div>
+            )}
 
-      {metaActive && <div className="analytics-group">
-        <div className="analytics-group-header">
-          <h3>Marketing &amp; advertising (Meta Pixel)</h3>
-          <span className={`analytics-status ${metaPref === 'granted' ? 'on' : 'off'}`}>
-            {metaPref === 'granted' ? 'Enabled' : metaPref === 'denied' ? 'Declined' : 'Off by default'}
-          </span>
+            <div className="analytics-footer">
+              <Link className="analytics-policy-link" to="/privacy-policy" onClick={() => setOpen(false)}>
+                Privacy policy
+              </Link>
+              <div className="analytics-footer-actions">
+                <button className="analytics-close" type="button" onClick={closeModal}>
+                  Close
+                </button>
+                <button
+                  className="analytics-save"
+                  type="button"
+                  data-testid="save-cookie-preferences"
+                  onClick={savePreferences}
+                >
+                  Save preferences
+                </button>
+              </div>
+            </div>
+            {error && (
+              <p className="analytics-error" role="alert">
+                Your browser could not save this choice. Revoking still stops tracking on this page. Please allow preference storage to remember your choice on future visits.
+              </p>
+            )}
+          </section>
         </div>
-        <p>Optional Meta Pixel is off by default and only loads if you choose Accept marketing. It measures public store visits, product interest and completed orders for EVOLEXX advertising. Withdrawing reloads this page and removes Meta cookies.</p>
-        <div className="analytics-actions">
-          <button type="button" onClick={() => choose(metaPixel, 'granted')}>Accept marketing</button>
-          <button type="button" onClick={() => choose(metaPixel, 'denied')}>
-            {metaPref === 'granted' ? 'Withdraw marketing consent' : 'Decline marketing'}
-          </button>
-        </div>
-      </div>}
-
-      <div className="analytics-footer">
-        <Link to="/privacy-policy">Privacy policy</Link>
-        <button className="analytics-close" type="button" onClick={() => setOpen(false)}>Close</button>
-      </div>
-      {error && <p role="alert">Your browser could not save this choice. Revoking still stops tracking on this page. Please allow preference storage to remember your choice on future visits.</p>}
-    </section>}
-  </>;
+      )}
+    </>
+  );
 }

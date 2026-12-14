@@ -1,8 +1,11 @@
 import React from 'react';
 import Footer from '../../components/Footer/Footer';
+import { metaPixel } from '../../analytics';
 import './Legal.css';
 
 const PrivacyPolicy = () => {
+  const metaOptOut = metaPixel.consentMode() === 'opt-out';
+
   return (
     <div className="legal-page">
       <div className="legal-container">
@@ -15,7 +18,13 @@ const PrivacyPolicy = () => {
           <section className="legal-section">
             <h2>1. Introduction</h2>
             <p>EVOLEXX ("we", "our" or "us") uses information to operate this online store, manage customer accounts and fulfil orders. This policy explains what information the website handles, why it is used and how you can contact us about it.</p>
-            <p>You can opt out of Google Analytics at any time using Cookie settings at the bottom of any page. Optional Meta Pixel marketing cookies are disabled by default and load only if you explicitly accept marketing in Cookie settings. Cookie-free public visit counts are described below.</p>
+            <p>
+              You can opt out of Google Analytics at any time using Cookie settings at the bottom-left of any page.{' '}
+              {metaOptOut
+                ? 'When Meta Pixel marketing tracking is enabled, it operates unless you switch Marketing & advertising off in Cookie settings. '
+                : 'Optional Meta Pixel marketing cookies are disabled by default and load only if you enable Marketing & advertising in Cookie settings. '}
+              Cookie-free public visit counts are described below.
+            </p>
           </section>
 
           <section className="legal-section">
@@ -42,7 +51,11 @@ const PrivacyPolicy = () => {
               <li>Send verification codes, order confirmations and order-status messages.</li>
               <li>Respond to customer enquiries and resolve payment or delivery issues.</li>
               <li>Operate and secure the website and meet applicable legal obligations.</li>
-              <li>Count visits to public pages with cookie-free analytics, understand visits and shopping activity through Google Analytics unless you opt out, and measure Meta advertising performance only if you separately opt in to marketing.</li>
+              <li>
+                {metaOptOut
+                  ? 'Count visits to public pages with cookie-free analytics, understand visits and shopping activity through Google Analytics unless you opt out, and measure Meta advertising performance unless you opt out of marketing.'
+                  : 'Count visits to public pages with cookie-free analytics, understand visits and shopping activity through Google Analytics unless you opt out, and measure Meta advertising performance only if you separately opt in to marketing.'}
+              </li>
             </ul>
           </section>
 
@@ -57,7 +70,13 @@ const PrivacyPolicy = () => {
               <li><strong>Google:</strong> optional Google sign-in, website fonts, and Google Analytics (with opt-out control) as described below. Google sign-in and font delivery are separate from website analytics.</li>
               <li><strong>Resend:</strong> delivery of verification codes and transactional messages, which may include your email address and relevant order details.</li>
               <li><strong>Third-party courier services:</strong> we use third-party couriers to fulfil orders. We may share necessary recipient information, including the delivery name, address and telephone number, together with necessary order and COD details, with courier providers to arrange and complete delivery. Contact us for the courier used for your order.</li>
-              <li><strong>Meta Platforms (Meta Pixel):</strong> optional browser-side marketing pixel that stays off unless you explicitly accept marketing in Cookie settings. When enabled and accepted, it measures store visits, product interest and completed orders for advertising attribution.</li>
+              <li>
+                <strong>Meta Platforms (Meta Pixel):</strong>{' '}
+                {metaOptOut
+                  ? 'optional browser-side marketing pixel that operates on public storefront and checkout pages unless you switch Marketing & advertising off in Cookie settings.'
+                  : 'optional browser-side marketing pixel that stays off unless you explicitly enable Marketing & advertising in Cookie settings.'}{' '}
+                When active, it measures store visits, product interest and completed orders for advertising attribution.
+              </li>
               <li><strong>WhatsApp (Meta):</strong> if you choose a WhatsApp contact link, you leave the website to use WhatsApp. Information you send there is also handled under WhatsApp's terms and privacy policy.</li>
             </ul>
             <p>Information may also be disclosed where required by applicable law or necessary to respond to a lawful request.</p>
@@ -68,11 +87,16 @@ const PrivacyPolicy = () => {
             <h2>5. Website Analytics and Cookies</h2>
             <p>When enabled, Cloudflare Web Analytics automatically counts loads of public storefront pages without setting analytics cookies or identifying individual visitors. It reports aggregate visits and page performance. Its beacon can process the public page path, referring site, browser and device type, and approximate country. We configure it not to measure in-app navigation or load on account, login, cart, checkout, order or other private pages. It may undercount visits because some browsers block the beacon and in-app page changes are not counted. The beacon does not collect shopping events or order details.</p>
             <p>Essential cookies and browser storage support sign-in, your cart and your analytics preferences. Google Analytics 4 (GA4) loads automatically on public and shopping pages unless you opt out through Cookie settings. Opting out of Google Analytics does not prevent shopping or disable the separate cookie-free public visit counts.</p>
-            <p>Optional Meta Pixel browser tracking is disabled by default and loads only after you explicitly select Accept marketing in Cookie settings. When accepted, Meta Pixel may set browser cookies (such as <code>_fbp</code> and <code>_fbc</code>) and send standard storefront events (<code>PageView</code>, <code>ViewContent</code>, <code>Search</code>, <code>AddToCart</code>, <code>InitiateCheckout</code>, <code>AddPaymentInfo</code>, <code>CompleteRegistration</code>, <code>Contact</code> and <code>Purchase</code>) with sanitized product IDs, LKR order totals and an order-level deduplication ID. Automatic pixel configuration and automatic form-field collection are disabled in code, and sensitive account, login, order confirmation and invoice routes are excluded. We do not send customer names, email addresses, telephone numbers, delivery addresses or payment receipts through the browser pixel. Read <a href="https://www.facebook.com/privacy/policy/" target="_blank" rel="noreferrer">Meta's privacy policy</a> for how Meta handles information.</p>
+            <p>
+              {metaOptOut
+                ? 'When Meta Pixel is active in opt-out mode, browser tracking loads on public storefront and checkout pages unless you opt out by switching Marketing & advertising off in Cookie settings (a previous marketing decline is always respected and never overridden).'
+                : 'Optional Meta Pixel browser tracking is disabled by default and loads only after you explicitly enable Marketing & advertising and save preferences in Cookie settings.'}{' '}
+              When active, Meta Pixel may set browser cookies (such as <code>_fbp</code> and <code>_fbc</code>) and send standard storefront events (<code>PageView</code>, <code>ViewContent</code>, <code>Search</code>, <code>AddToCart</code>, <code>InitiateCheckout</code>, <code>AddPaymentInfo</code>, <code>CompleteRegistration</code>, <code>Contact</code> and <code>Purchase</code>) with sanitized product IDs, LKR order totals and an order-level deduplication ID. Automatic pixel configuration, automatic advanced matching and automatic form-field collection are disabled, and sensitive account, login, order confirmation and invoice routes are excluded. We do not send customer names, email addresses, telephone numbers, delivery addresses or payment receipts through the browser pixel. Read <a href="https://www.facebook.com/privacy/policy/" target="_blank" rel="noreferrer">Meta's privacy policy</a> for how Meta handles information.
+            </p>
             <p>Unless you opt out, GA4 uses pseudonymous browser identifiers, sanitized page information, shopping events, limited device/browser categories and approximate country/region information where available. Page details are generalized and private URL information is removed. We do not send customer names, email addresses, telephone numbers, delivery addresses, passwords, authentication tokens, bank details or receipt files to GA4. Search terms and campaign values are omitted unless they match a limited approved set.</p>
             <p>Enhanced Measurement, Google Signals, user-provided data collection and advertising personalization are disabled. Granular location and device data collection is also disabled, so analytics is not configured to collect city-level location or detailed device attributes. All optional account data-sharing settings are off.</p>
             <p>Google processes IP addresses when analytics requests are received, including to derive approximate location. According to <a href="https://support.google.com/analytics/answer/2763052?hl=en" target="_blank" rel="noreferrer">Google's documentation on GA4 IP handling</a>, GA4 does not log or store IP addresses. This describes GA4; it does not mean our hosting or security services never process IP addresses.</p>
-            <p>Use Cookie settings at the bottom of any page to opt out of or re-enable Google Analytics, and to grant or withdraw optional Meta Pixel marketing consent independently. Each browser preference is valid for 180 days from your most recent choice; ordinary browsing does not renew that period. We configure GA4 cookies with a 180-day lifetime and automatic expiry renewal on page loads disabled. Browser restrictions or clearing your cookies may shorten their lifetime. Browser preferences and cookies are separate from Google's data-retention settings below.</p>
+            <p>Use Cookie settings at the bottom-left of any page to toggle Google Analytics and Meta Pixel marketing consent independently, then save your preferences. Each browser preference is valid for 180 days from your most recent choice; ordinary browsing does not renew that period. We configure GA4 cookies with a 180-day lifetime and automatic expiry renewal on page loads disabled. Browser restrictions or clearing your cookies may shorten their lifetime. Browser preferences and cookies are separate from Google's data-retention settings below.</p>
             <p>Opting out or withdrawing disables the corresponding tracker, removes this site's GA4 cookies or Meta Pixel cookies (<code>_fbp</code> and <code>_fbc</code>) and reloads the page to stop the script; unsaved form entries may be lost. It does not erase information already received by Google or Meta. Consent preferences and order-event deduplication are stored in this browser. Purchase analytics records the merchandise value of orders placed, rather than confirmed payment or delivered revenue; delivery charges are reported separately where available.</p>
             <p>Google may process analytics information outside Sri Lanka. Read <a href="https://policies.google.com/privacy" target="_blank" rel="noreferrer">Google's privacy policy</a> and <a href="https://policies.google.com/technologies/partner-sites" target="_blank" rel="noreferrer">how Google uses information from sites and apps that use its services</a>.</p>
           </section>

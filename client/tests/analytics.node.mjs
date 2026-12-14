@@ -503,3 +503,41 @@ test('fitMetaPayload keeps GET URLs under conservative CSP ceiling without trunc
  assert.deepEqual(fittedLarge, { num_items: 50, value: 50000, currency: 'LKR' });
  assert.ok(estimateMetaGetLength(win, fittedLarge) < 1900);
 });
+
+test('Meta Pixel opt-out mode operates behind feature flag, preserves previous decline, and cleans cookies on opt-out', () => {
+ assert.equal(metaFixture().meta.consentMode(), 'opt-in');
+ assert.equal(metaFixture().meta.consented(), false);
+
+ // Opt-out mode loads automatically on approved public routes when unset and saves granted without extra reload.
+ const optOut = metaFixture({ consentMode: 'opt-out' });
+ assert.equal(optOut.meta.consentMode(), 'opt-out');
+ assert.equal(optOut.meta.consented(), true);
+ assert.equal(optOut.meta.page(), true);
+ optOut.loadLibrary();
+ assert.deepEqual(optOut.calls().slice(0, 2), [['set', 'autoConfig', false, '2708545502919190'], ['init', '2708545502919190']]);
+ assert.equal(optOut.tracked()[0][1], 'PageView');
+ assert.equal(optOut.meta.consent('granted'), true);
+ assert.equal(optOut.reloads(), 0);
+
+ // Opting out stops Meta, deletes _fbp/_fbc, reloads, and stays off across future sessions.
+ optOut.win.document.cookie = '_fbp=fb.1.111; _fbc=fb.1.222; essential=stay';
+ assert.equal(optOut.meta.consent('denied'), true);
+ assert.equal(optOut.reloads(), 1);
+ assert.ok(optOut.cookieWrites.some(c => /_fbp=;Max-Age=0/.test(c)));
+ assert.ok(optOut.cookieWrites.some(c => /_fbc=;Max-Age=0/.test(c)));
+ assert.equal(optOut.meta.consented(), false);
+
+ // Previous marketing decline is NEVER overridden even when consentMode is opt-out.
+ const nextSession = metaFixture({ consentMode: 'opt-out' }, optOut.store);
+ assert.equal(nextSession.meta.preference(), 'denied');
+ assert.equal(nextSession.meta.consented(), false);
+ assert.equal(nextSession.meta.page(), false);
+ assert.equal(nextSession.scripts.length, 0);
+ assert.equal(nextSession.win.fbq, undefined);
+
+ // Sensitive routes remain excluded in opt-out mode.
+ const privOptOut = metaFixture({ consentMode: 'opt-out' });
+ privOptOut.win.location.pathname = '/order/6975ca688bfcea629f5f52f5';
+ assert.equal(privOptOut.meta.page(), false);
+ assert.equal(privOptOut.scripts.length, 0);
+});
