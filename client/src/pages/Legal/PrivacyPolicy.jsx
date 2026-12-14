@@ -5,6 +5,7 @@ import './Legal.css';
 
 const PrivacyPolicy = () => {
   const metaOptOut = metaPixel.consentMode() === 'opt-out';
+  const metaCapiEnabled = process.env.REACT_APP_META_CAPI_ENABLED === 'true';
 
   return (
     <div className="legal-page">
@@ -71,11 +72,12 @@ const PrivacyPolicy = () => {
               <li><strong>Resend:</strong> delivery of verification codes and transactional messages, which may include your email address and relevant order details.</li>
               <li><strong>Third-party courier services:</strong> we use third-party couriers to fulfil orders. We may share necessary recipient information, including the delivery name, address and telephone number, together with necessary order and COD details, with courier providers to arrange and complete delivery. Contact us for the courier used for your order.</li>
               <li>
-                <strong>Meta Platforms (Meta Pixel):</strong>{' '}
+                <strong>Meta Platforms (Meta Pixel{metaCapiEnabled ? ' and Conversions API' : ''}):</strong>{' '}
                 {metaOptOut
                   ? 'optional browser-side marketing pixel that operates on public storefront and checkout pages unless you switch Marketing & advertising off in Cookie settings.'
                   : 'optional browser-side marketing pixel that stays off unless you explicitly enable Marketing & advertising in Cookie settings.'}{' '}
                 When active, it measures store visits, product interest and completed orders for advertising attribution.
+                {metaCapiEnabled && ' When server-side Meta Conversions API is also active and your marketing preference permits, placed order Purchase events are sent directly from our server using a shared deduplication identifier.'}
               </li>
               <li><strong>WhatsApp (Meta):</strong> if you choose a WhatsApp contact link, you leave the website to use WhatsApp. Information you send there is also handled under WhatsApp's terms and privacy policy.</li>
             </ul>
@@ -93,11 +95,16 @@ const PrivacyPolicy = () => {
                 : 'Optional Meta Pixel browser tracking is disabled by default and loads only after you explicitly enable Marketing & advertising and save preferences in Cookie settings.'}{' '}
               When active, Meta Pixel may set browser cookies (such as <code>_fbp</code> and <code>_fbc</code>) and send standard storefront events (<code>PageView</code>, <code>ViewContent</code>, <code>Search</code>, <code>AddToCart</code>, <code>InitiateCheckout</code>, <code>AddPaymentInfo</code>, <code>CompleteRegistration</code>, <code>Contact</code> and <code>Purchase</code>) with sanitized product IDs, LKR order totals and an order-level deduplication ID. Automatic pixel configuration, automatic advanced matching and automatic form-field collection are disabled, and sensitive account, login, order confirmation and invoice routes are excluded. We do not send customer names, email addresses, telephone numbers, delivery addresses or payment receipts through the browser pixel. Read <a href="https://www.facebook.com/privacy/policy/" target="_blank" rel="noreferrer">Meta's privacy policy</a> for how Meta handles information.
             </p>
+            {metaCapiEnabled && (
+              <p>
+                When server-side Meta Conversions API is enabled and permitted by your marketing preference, our backend sends server-verified <code>Purchase</code> events only for eligible placed COD and bank-transfer orders using the same <code>purchase_&lt;orderId&gt;</code> deduplication ID so browser and server events are not double-counted. To minimize personal data, server payloads include only SHA-256 hashed email address, SHA-256 hashed account ID, sanitized <code>_fbp</code>/<code>_fbc</code> browser identifiers, verified client IP address, browser user agent, product IDs and placed LKR order totals; telephone numbers, full names, street addresses, postal codes, bank-transfer receipts, passwords and authentication tokens are excluded. Switching Marketing &amp; advertising off in Cookie settings prevents future server-side events and cancels pending delivery retries for signed-in accounts.
+              </p>
+            )}
             <p>Unless you opt out, GA4 uses pseudonymous browser identifiers, sanitized page information, shopping events, limited device/browser categories and approximate country/region information where available. Page details are generalized and private URL information is removed. We do not send customer names, email addresses, telephone numbers, delivery addresses, passwords, authentication tokens, bank details or receipt files to GA4. Search terms and campaign values are omitted unless they match a limited approved set.</p>
             <p>Enhanced Measurement, Google Signals, user-provided data collection and advertising personalization are disabled. Granular location and device data collection is also disabled, so analytics is not configured to collect city-level location or detailed device attributes. All optional account data-sharing settings are off.</p>
             <p>Google processes IP addresses when analytics requests are received, including to derive approximate location. According to <a href="https://support.google.com/analytics/answer/2763052?hl=en" target="_blank" rel="noreferrer">Google's documentation on GA4 IP handling</a>, GA4 does not log or store IP addresses. This describes GA4; it does not mean our hosting or security services never process IP addresses.</p>
             <p>Use Cookie settings at the bottom-left of any page to toggle Google Analytics and Meta Pixel marketing consent independently, then save your preferences. Each browser preference is valid for 180 days from your most recent choice; ordinary browsing does not renew that period. We configure GA4 cookies with a 180-day lifetime and automatic expiry renewal on page loads disabled. Browser restrictions or clearing your cookies may shorten their lifetime. Browser preferences and cookies are separate from Google's data-retention settings below.</p>
-            <p>Opting out or withdrawing disables the corresponding tracker, removes this site's GA4 cookies or Meta Pixel cookies (<code>_fbp</code> and <code>_fbc</code>) and reloads the page to stop the script; unsaved form entries may be lost. It does not erase information already received by Google or Meta. Consent preferences and order-event deduplication are stored in this browser. Purchase analytics records the merchandise value of orders placed, rather than confirmed payment or delivered revenue; delivery charges are reported separately where available.</p>
+            <p>Opting out or withdrawing disables the corresponding tracker, removes this site's GA4 cookies or Meta Pixel cookies (<code>_fbp</code> and <code>_fbc</code>) and reloads the page to stop the script; unsaved form entries may be lost. It does not erase information already received by Google or Meta. Consent preferences and order-event deduplication are stored in this browser, and when you are signed in and explicitly save a marketing preference change in Cookie settings, your marketing preference status and timestamp may also be stored on your EVOLEXX account so marketing opt-outs are respected across sessions and devices. Purchase analytics records the merchandise value of orders placed, rather than confirmed payment or delivered revenue; delivery charges are reported separately where available.</p>
             <p>Google may process analytics information outside Sri Lanka. Read <a href="https://policies.google.com/privacy" target="_blank" rel="noreferrer">Google's privacy policy</a> and <a href="https://policies.google.com/technologies/partner-sites" target="_blank" rel="noreferrer">how Google uses information from sites and apps that use its services</a>.</p>
           </section>
 

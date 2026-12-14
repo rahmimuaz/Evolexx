@@ -1,5 +1,5 @@
 import { logout } from '../services/sessions.js';
-import { verifyEmail, getMe } from '../controllers/userController.js';
+import { verifyEmail, getMe, updateMarketingPreference } from '../controllers/userController.js';
 import express from 'express';
 const router = express.Router();
 import { authUser, registerUser, addToCart, updateCartItemQuantity, removeFromUserCart, getUserCart, clearUserCart, googleLogin } from '../controllers/userController.js';
@@ -9,6 +9,7 @@ router.post('/login', authUser);
 router.post('/logout', logout('user'));
 router.post('/verify-email', verifyEmail);
 router.get('/me', protect, getMe);
+router.put('/marketing-preference', protect, updateMarketingPreference);
 router.route('/').post(registerUser);
 router.post('/google-login', googleLogin);
 

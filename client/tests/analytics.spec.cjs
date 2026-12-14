@@ -1,7 +1,7 @@
 const { test, expect } = require('@playwright/test');
 const fs = require('node:fs');
 const path = require('node:path');
-let build, disabledBuild, optOutBuild;
+let build, disabledBuild, optOutBuild, capiDisclosedBuild;
 test.beforeAll(() => {
  const viteBin = path.join(path.dirname(require.resolve('vite/package.json')), 'bin/vite.js');
  const runBuild = (outDir, enabled, extra = {}) => require('node:child_process').execFileSync(process.execPath, [viteBin, 'build', '--outDir', outDir], {
@@ -12,14 +12,17 @@ test.beforeAll(() => {
  build = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'evolexx-ga4-tests-'));
  disabledBuild = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'evolexx-ga4-disabled-'));
  optOutBuild = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'evolexx-meta-optout-'));
+ capiDisclosedBuild = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'evolexx-meta-capi-disclosed-'));
  runBuild(build, 'true');
  runBuild(disabledBuild, 'false');
  runBuild(optOutBuild, 'true', { REACT_APP_META_PIXEL_CONSENT_MODE: 'opt-out' });
+ runBuild(capiDisclosedBuild, 'true', { REACT_APP_META_CAPI_ENABLED: 'true' });
 });
 test.afterAll(() => {
  if (build) fs.rmSync(build, { recursive: true, force: true });
  if (disabledBuild) fs.rmSync(disabledBuild, { recursive: true, force: true });
  if (optOutBuild) fs.rmSync(optOutBuild, { recursive: true, force: true });
+ if (capiDisclosedBuild) fs.rmSync(capiDisclosedBuild, { recursive: true, force: true });
 });
 const product = { _id: '6975ca688bfcea629f5f52f4', name: 'Fixture phone', slug: 'fixture-phone', category: 'Electronics', price: 1000, stock: 3, images: ['/logo192.png'], reviews: [], details: { brand: 'Apple' }, description: 'Fixture description', variations: [] };
 const user = { _id: '6975ca688bfcea629f5f52f1', name: 'Private Shopper', email: 'private@example.com', token: 'user-session' };
@@ -48,7 +51,7 @@ const metaMockScript = `(() => {
 // from client/build, not the real storefront. The Google tag is a local recorder.
 async function setup(page, options = {}) {
  const rootDir = options.rootDir || build;
- const state = { tags: 0, metaTags: 0, traffic: 0, writes: 0, hits: [], metaHits: [], errors: [], cart: [{ _id:'6975ca688bfcea629f5f52f2', product, quantity:1 }], ...options };
+ const state = { tags: 0, metaTags: 0, traffic: 0, writes: 0, hits: [], metaHits: [], prefSyncCalls: [], errors: [], cart: [{ _id:'6975ca688bfcea629f5f52f2', product, quantity:1 }], ...options };
  await page.addInitScript(() => Object.defineProperty(navigator,'webdriver',{get:()=>false}));
  await page.exposeFunction('__recordAnalytics', command => state.hits.push(command));
  await page.exposeFunction('__recordMeta', command => state.metaHits.push(command));
@@ -75,7 +78,15 @@ async function setup(page, options = {}) {
   const p=url.pathname;
   if(p.startsWith('/api/')) {
    let status=200,json=[];
-   if(p.endsWith('/me')) {status=state.loggedIn?200:401;json=state.loggedIn?user:{message:'Sign in'};}
+   if(p.endsWith('/me')) {
+    status=state.loggedIn?200:401;
+    json=state.loggedIn?(state.accountMarketingConsent?{...user,marketingConsent:state.accountMarketingConsent}:user):{message:'Sign in'};
+   }
+   else if(p==='/api/users/marketing-preference'&&request.method()==='PUT') {
+    state.prefSyncCalls.push(request.postDataJSON());
+    status=state.failPrefSync?500:200;
+    json=state.failPrefSync?{message:'Sync failed'}:{status:request.postDataJSON().status};
+   }
    else if(p.endsWith('/hero-video')) json={enabled:false};
    else if(p==='/api/users/cart') {if(request.method()==='DELETE')state.cart=[];if(request.method()==='POST')state.cart=[{_id:'6975ca688bfcea629f5f52f2',product,quantity:request.postDataJSON().quantity}];json=state.cart;}
    else if(p.startsWith('/api/users/cart/')) {state.cart=[];json=[];}
@@ -599,4 +610,82 @@ test('glassmorphism cookie modal supports Escape, keyboard switches, backdrop cl
  });
  expect(triggerStyle.backdropFilter).toContain('blur(');
  expect(triggerStyle.left).toBeLessThan(40);
+});
+
+test('privacy policy discloses server-side Conversions API only when REACT_APP_META_CAPI_ENABLED=true', async ({ page }) => {
+ const state = await setup(page, { rootDir: capiDisclosedBuild });
+ await page.goto(origin + '/privacy-policy');
+ const content = page.locator('.legal-content');
+ await expect(content).toContainText('Meta Platforms (Meta Pixel and Conversions API)');
+ await expect(content).toContainText('purchase_<orderId>');
+ await expect(content).toContainText('telephone numbers, full names, street addresses');
+ await expect(content).toContainText('cancels pending delivery retries for signed-in accounts');
+ expect(state.errors).toEqual([]);
+});
+
+test('GA4 changes never implicitly grant marketing; round-trip toggle is ignored; account-level declines apply across devices; failed sync keeps local decline', async ({ browser, page, context }) => {
+ // 1. In opt-out mode, changing ONLY GA4 never writes an explicit marketing grant or calls /api/users/marketing-preference
+ const s1 = await setup(page, { rootDir: optOutBuild, loggedIn: true });
+ await page.goto(origin + '/');
+ await expect.poll(() => s1.metaTags).toBe(1);
+ await optOutAnalytics(page);
+ await page.waitForLoadState();
+ expect(s1.prefSyncCalls).toEqual([]);
+ expect(await page.evaluate(k => localStorage.getItem(k), marketingKey)).toBeNull();
+
+ // 2. Toggling marketing OFF then back ON in the same modal before Save is treated as unchanged (no implicit grant)
+ await openPreferences(page);
+ await setSwitch(page, 'marketing-toggle', false);
+ await setSwitch(page, 'marketing-toggle', true);
+ await page.getByTestId('save-cookie-preferences').click();
+ expect(s1.prefSyncCalls).toEqual([]);
+ expect(await page.evaluate(k => localStorage.getItem(k), marketingKey)).toBeNull();
+
+ // 3. Even if PUT /api/users/marketing-preference fails (500), local withdrawal persists 'denied' and deletes cookies
+ await context.addCookies([
+  { name: '_fbp', value: 'fb.1.77777', domain: '.evolexx.lk', path: '/', secure: true, expires: Math.floor(Date.now() / 1000) + 86400 },
+ ]);
+ s1.failPrefSync = true;
+ await withdrawMarketing(page);
+ await page.waitForLoadState();
+ expect(s1.prefSyncCalls).toEqual([{ status: 'denied' }]);
+ expect(await page.evaluate(k => JSON.parse(localStorage.getItem(k)).value, marketingKey)).toBe('denied');
+ expect((await context.cookies(origin)).filter(c => c.name === '_fbp')).toHaveLength(0);
+
+ // 4. Explicitly re-accepting marketing sends { status: 'granted' }
+ s1.failPrefSync = false;
+ await acceptMarketing(page);
+ await expect.poll(() => s1.prefSyncCalls.length).toBe(2);
+ expect(s1.prefSyncCalls[1]).toEqual({ status: 'granted' });
+ expect(s1.errors).toEqual([]);
+
+ // 5. Signed-in user identified on a fresh browser/device with account-level marketingConsent='denied' overrides opt-out default immediately
+ const ctx2 = await browser.newContext();
+ const p2 = await ctx2.newPage();
+ await ctx2.addCookies([
+  { name: '_fbp', value: 'fb.1.88888', domain: '.evolexx.lk', path: '/', secure: true, expires: Math.floor(Date.now() / 1000) + 86400 },
+ ]);
+ const s2 = await setup(p2, {
+  rootDir: optOutBuild,
+  loggedIn: true,
+  accountMarketingConsent: { status: 'denied', updatedAt: new Date(Date.now() + 60_000).toISOString() },
+ });
+ await p2.goto(origin + '/');
+ await expect.poll(() => p2.evaluate(k => JSON.parse(localStorage.getItem(k) || 'null')?.value, marketingKey)).toBe('denied');
+ expect((await ctx2.cookies(origin)).filter(c => c.name === '_fbp')).toHaveLength(0);
+ await p2.reload();
+ await expect.poll(() => s2.tags).toBe(2);
+ expect(s2.metaTags).toBe(1); // Only from initial pre-me load; reload skips Meta Pixel completely.
+ expect(s2.errors).toEqual([]);
+ await ctx2.close();
+
+ // 6. Dark-launch Privacy Policy discloses account-level preference storage while omitting Conversions API
+ const ctx3 = await browser.newContext();
+ const p3 = await ctx3.newPage();
+ await setup(p3);
+ await p3.goto(origin + '/privacy-policy');
+ const pp = p3.locator('.legal-content');
+ await expect(pp).toContainText('your marketing preference status and timestamp may also be stored on your EVOLEXX account');
+ await expect(pp).not.toContainText('Conversions API');
+ await ctx3.close();
 });

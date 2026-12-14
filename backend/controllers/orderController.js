@@ -11,6 +11,7 @@ import Product from '../models/Product.js';
 
 import asyncHandler from 'express-async-handler';
 import { sendEmail } from '../utils/sendEmail.js';
+import { sendOrderPurchaseCapi } from '../services/metaCapi.js';
 
 // @desc    Get all orders (Admin)
 // @route   GET /api/orders
@@ -335,6 +336,9 @@ export const createOrder = asyncHandler(async (req, res) => {
     };
 
     res.status(201).json(serializedOrder);
+    try {
+      void sendOrderPurchaseCapi({ order: serializedOrder, req }).catch(() => {});
+    } catch { /* Analytics dispatch must never affect checkout. */ }
   } catch (error) {
     console.error('Error creating order:', error);
     res.status(500);

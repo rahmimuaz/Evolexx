@@ -2,12 +2,20 @@ import { badRequest, resolveSelection, sameAttributes, validateQuantity } from '
 import asyncHandler from 'express-async-handler';
 import User from '../models/userModel.js';
 import Product from '../models/Product.js';
+import Order from '../models/Order.js';
+import MetaCapiEvent from '../models/MetaCapiEvent.js';
 import { OAuth2Client } from 'google-auth-library';
 import { issueSession } from '../services/sessions.js';
 import { sendChallenge, verifyChallenge } from '../services/challenges.js';
 import { email as validateEmail, password as validatePassword, text, loginPassword } from '../utils/validation.js';
 
 const client = new OAuth2Client(process.env.GOOGLE_CLIENT_ID);
+
+const serializeMarketingConsent = (user) => (
+  user?.marketingConsent?.status
+    ? { status: user.marketingConsent.status, updatedAt: user.marketingConsent.updatedAt }
+    : undefined
+);
 
 // @desc    Auth user & get token
 // @route   POST /api/users/login
@@ -29,6 +37,7 @@ const authUser = asyncHandler(async (req, res) => {
       email: user.email,
       isAdmin: user.isAdmin,
       token: await issueSession(res, user, 'user'),
+      ...(user.marketingConsent?.status ? { marketingConsent: serializeMarketingConsent(user) } : {}),
     });
   } else {
     res.status(401);
@@ -58,10 +67,53 @@ export const verifyEmail = asyncHandler(async (req, res) => {
   await verifyChallenge(req.body.challengeId, req.body.code, user._id, 'verify-email');
   user.emailVerified = true;
   await user.save();
-  res.json({ _id: user._id, name: user.name, email: user.email, token: await issueSession(res, user, 'user') });
+  res.json({
+    _id: user._id,
+    name: user.name,
+    email: user.email,
+    token: await issueSession(res, user, 'user'),
+    ...(user.marketingConsent?.status ? { marketingConsent: serializeMarketingConsent(user) } : {}),
+  });
 });
 
-export const getMe = (req, res) => res.json({ _id: req.user._id, name: req.user.name, email: req.user.email, token: 'user-session' });
+export const getMe = (req, res) => res.json({
+  _id: req.user._id,
+  name: req.user.name,
+  email: req.user.email,
+  token: 'user-session',
+  ...(req.user.marketingConsent?.status ? { marketingConsent: serializeMarketingConsent(req.user) } : {}),
+});
+
+// @desc    Persist authenticated user's marketing preference for CAPI withdrawal enforcement
+// @route   PUT /api/users/marketing-preference
+// @access  Private
+export const updateMarketingPreference = asyncHandler(async (req, res) => {
+  const status = req.body?.status;
+  if (!['granted', 'denied'].includes(status)) {
+    throw badRequest('Marketing preference status must be granted or denied.');
+  }
+  const updatedAt = new Date();
+  const user = await User.findByIdAndUpdate(
+    req.user._id,
+    { $set: { marketingConsent: { status, updatedAt } } },
+    { new: true },
+  );
+  if (!user) {
+    res.status(404);
+    throw new Error('User not found');
+  }
+  if (status === 'denied') {
+    const orders = await Order.find({ user: req.user._id }).select('_id').lean();
+    const orderIds = Array.isArray(orders) ? orders.map(o => o._id) : [];
+    if (orderIds.length > 0) {
+      await MetaCapiEvent.updateMany(
+        { orderId: { $in: orderIds }, status: 'pending' },
+        { $set: { status: 'failed', lastErrorCode: 'marketing_withdrawn' } },
+      );
+    }
+  }
+  res.status(200).json({ status, updatedAt });
+});
 
 const serializeCart = async userId => {
   const user = await User.findById(userId).populate('cart.product');
@@ -169,6 +221,7 @@ export const googleLogin = async (req, res) => {
       email: user.email,
       isAdmin: user.isAdmin,
       token: await issueSession(res, user, 'user'),
+      ...(user.marketingConsent?.status ? { marketingConsent: serializeMarketingConsent(user) } : {}),
     });
   } catch (err) {
     res.status(401).json({ message: 'Google login failed' });

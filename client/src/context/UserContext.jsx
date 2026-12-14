@@ -1,11 +1,31 @@
 import React, { createContext, useState, useContext, useEffect, useRef } from 'react';
 import axios from '../utils/api.js';
 import { toast } from 'react-toastify';
+import { metaPixel } from '../analytics';
 
 const UserContext = createContext();
 export const useUser = () => useContext(UserContext);
 
 const API_BASE_URL = process.env.REACT_APP_API_BASE_URL;
+
+function applyAccountMarketingConsent(userData) {
+  if (userData?.marketingConsent?.status !== 'denied') return;
+  const localPref = metaPixel.checkoutPreference();
+  const deniedAt = userData.marketingConsent.updatedAt
+    ? new Date(userData.marketingConsent.updatedAt).getTime()
+    : NaN;
+  if (
+    localPref?.status === 'granted'
+    && typeof localPref.updatedAt === 'number'
+    && Number.isFinite(deniedAt)
+    && localPref.updatedAt > deniedAt
+  ) {
+    return;
+  }
+  if (localPref?.status !== 'denied') {
+    metaPixel.consent('denied', { reload: false });
+  }
+}
 
 export const UserProvider = ({ children }) => {
   const sessionRevision = useRef(0);
@@ -16,7 +36,12 @@ export const UserProvider = ({ children }) => {
     localStorage.removeItem('userInfo'); // Discard legacy bearer credentials.
     const revision = sessionRevision.current;
     axios.get(`${API_BASE_URL}/api/users/me`)
-      .then(({ data }) => { if (revision === sessionRevision.current) setUser(data); })
+      .then(({ data }) => {
+        if (revision === sessionRevision.current) {
+          applyAccountMarketingConsent(data);
+          setUser(data);
+        }
+      })
       .catch(() => { if (revision === sessionRevision.current) setUser(null); })
       .finally(() => setLoading(false));
   }, []);
@@ -57,6 +82,7 @@ export const UserProvider = ({ children }) => {
       if (data.requiresVerification) return data;
       localStorage.setItem('userInfo', JSON.stringify(data));
       sessionRevision.current += 1;
+      applyAccountMarketingConsent(data);
       setUser(data);
       toast.success('Login successful!');
       return data;
@@ -76,6 +102,7 @@ export const UserProvider = ({ children }) => {
       if (data.requiresVerification) return data;
       localStorage.setItem('userInfo', JSON.stringify(data));
       sessionRevision.current += 1;
+      applyAccountMarketingConsent(data);
       setUser(data);
       toast.success('Registration successful!');
       return data;
@@ -104,6 +131,7 @@ export const UserProvider = ({ children }) => {
   const setUserState = (userData) => {
     localStorage.setItem('userInfo', JSON.stringify(userData));
     sessionRevision.current += 1;
+    applyAccountMarketingConsent(userData);
     setUser(userData);
   };
 

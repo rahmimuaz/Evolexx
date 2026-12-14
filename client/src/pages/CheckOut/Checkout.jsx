@@ -1,4 +1,4 @@
-import { analytics, cartAnalyticsItems } from '../../analytics';
+import { analytics, cartAnalyticsItems, metaPixel } from '../../analytics';
 import { useAnalyticsView } from '../../analytics/useAnalyticsView';
 import React, { useState, useEffect, useRef } from 'react';
 import { useCart } from '../../context/CartContext';
@@ -215,7 +215,8 @@ const Checkout = () => {
         shippingAddress,
         paymentMethod: formData.paymentMethod,
         bankTransferProof: proofUrl || bankTransferProofUrl,
-        orderItems
+        orderItems,
+        marketingPreference: metaPixel.checkoutPreference(),
       };
 
       const { data, status } = await axios.post(

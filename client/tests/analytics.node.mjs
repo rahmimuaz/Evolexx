@@ -541,3 +541,26 @@ test('Meta Pixel opt-out mode operates behind feature flag, preserves previous d
  assert.equal(privOptOut.meta.page(), false);
  assert.equal(privOptOut.scripts.length, 0);
 });
+
+test('checkoutPreference reports version, mode, status and valid timestamp without inventing consent', () => {
+ const f = metaFixture();
+ assert.deepEqual(f.meta.checkoutPreference(), { version: 1, mode: 'opt-in', status: 'unset', updatedAt: null });
+
+ f.meta.consent('granted');
+ const granted = f.meta.checkoutPreference();
+ assert.equal(granted.version, 1);
+ assert.equal(granted.mode, 'opt-in');
+ assert.equal(granted.status, 'granted');
+ assert.equal(typeof granted.updatedAt, 'number');
+
+ const optOut = metaFixture({ consentMode: 'opt-out' });
+ assert.deepEqual(optOut.meta.checkoutPreference(), { version: 1, mode: 'opt-out', status: 'unset', updatedAt: null });
+ optOut.meta.consent('denied');
+ const declined = optOut.meta.checkoutPreference();
+ assert.equal(declined.status, 'denied');
+ assert.equal(declined.mode, 'opt-out');
+
+ // Expired timestamps revert to unset.
+ optOut.store.set(MARKETING_CONSENT_KEY, JSON.stringify({ version: 1, value: 'granted', time: Date.now() - 181 * 86400000 }));
+ assert.deepEqual(optOut.meta.checkoutPreference(), { version: 1, mode: 'opt-out', status: 'unset', updatedAt: null });
+});

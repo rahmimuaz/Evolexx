@@ -145,17 +145,29 @@ export function createMetaPixel({ win, pixelId = '', production = false, deploym
     && win.location.protocol === 'https:'
     && HOSTS.has(win.location.hostname);
 
-  const preference = () => {
+  const readPreferenceRecord = () => {
     try {
       const value = JSON.parse(win.localStorage.getItem(MARKETING_CONSENT_KEY));
       if (value?.version === 1
         && Date.now() - value.time < 180 * 86400000
         && value.time <= Date.now()
         && ['granted', 'denied'].includes(value.value)) {
-        return value.value;
+        return { value: value.value, time: value.time };
       }
     } catch { /* Missing or blocked storage means unset preference. */ }
     return null;
+  };
+
+  const preference = () => readPreferenceRecord()?.value || null;
+
+  const checkoutPreference = () => {
+    const record = readPreferenceRecord();
+    return {
+      version: 1,
+      mode,
+      status: record?.value || 'unset',
+      updatedAt: record?.time ?? null,
+    };
   };
 
   const consented = () => (mode === 'opt-out' ? preference() !== 'denied' : preference() === 'granted');
@@ -497,6 +509,7 @@ export function createMetaPixel({ win, pixelId = '', production = false, deploym
       supported,
       consentMode: () => mode,
       preference,
+      checkoutPreference,
       consented,
       consent,
       page,

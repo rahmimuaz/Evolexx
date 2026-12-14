@@ -27,6 +27,10 @@ const userSchema = mongoose.Schema(
       required: true,
       default: false,
     },
+    marketingConsent: {
+      status: { type: String, enum: ['granted', 'denied'] },
+      updatedAt: { type: Date },
+    },
     cart: [
       {
         product: {

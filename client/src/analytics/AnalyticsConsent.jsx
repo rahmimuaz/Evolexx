@@ -42,6 +42,9 @@ export default function AnalyticsConsent() {
   const [error, setError] = useState(false);
   const [draftGa, setDraftGa] = useState(() => analytics.preference() !== 'denied');
   const [draftMeta, setDraftMeta] = useState(() => metaPixel.consented());
+  const [initialDraftGa, setInitialDraftGa] = useState(() => analytics.preference() !== 'denied');
+  const [initialDraftMeta, setInitialDraftMeta] = useState(() => metaPixel.consented());
+  const [metaTouched, setMetaTouched] = useState(false);
   const triggerRef = useRef(null);
   const closeButtonRef = useRef(null);
   const wasOpenRef = useRef(false);
@@ -104,8 +107,13 @@ export default function AnalyticsConsent() {
   if (!active) return null;
 
   const openModal = () => {
-    setDraftGa(analytics.preference() !== 'denied');
-    setDraftMeta(metaPixel.consented());
+    const gaCurrent = analytics.preference() !== 'denied';
+    const metaCurrent = metaPixel.consented();
+    setDraftGa(gaCurrent);
+    setInitialDraftGa(gaCurrent);
+    setDraftMeta(metaCurrent);
+    setInitialDraftMeta(metaCurrent);
+    setMetaTouched(false);
     setError(false);
     setOpen(true);
   };
@@ -118,20 +126,33 @@ export default function AnalyticsConsent() {
   const savePreferences = () => {
     const gaTarget = draftGa ? 'granted' : 'denied';
     const metaTarget = draftMeta ? 'granted' : 'denied';
-    const gaCurrent = analytics.preference() !== 'denied';
-    const gaStopping = gaActive && gaTarget === 'denied' && (gaCurrent || analytics.preference() === 'denied');
+    const gaChanged = draftGa !== initialDraftGa;
+    const metaChanged = metaTouched && draftMeta !== initialDraftMeta;
+    const gaStopping = gaActive && gaChanged && gaTarget === 'denied';
     let saved = true;
 
-    if (gaActive && gaTarget === 'granted') {
+    if (metaActive && metaChanged) {
+      try {
+        window.fetch?.('/api/users/marketing-preference', {
+          method: 'PUT',
+          credentials: 'include',
+          keepalive: true,
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ status: metaTarget }),
+        })?.catch?.(() => {});
+      } catch { /* Server preference sync is best-effort and must not block local withdrawal. */ }
+    }
+
+    if (gaActive && gaChanged && gaTarget === 'granted') {
       saved = analytics.consent('granted') && saved;
     }
-    if (metaActive && metaTarget === 'granted') {
+    if (metaActive && metaChanged && metaTarget === 'granted') {
       saved = metaPixel.consent('granted', { reload: !gaStopping }) && saved;
     }
-    if (metaActive && metaTarget === 'denied') {
+    if (metaActive && metaChanged && metaTarget === 'denied') {
       saved = metaPixel.consent('denied', { reload: !gaStopping }) && saved;
     }
-    if (gaActive && gaTarget === 'denied') {
+    if (gaActive && gaChanged && gaTarget === 'denied') {
       saved = analytics.consent('denied') && saved;
     }
 
@@ -236,7 +257,10 @@ export default function AnalyticsConsent() {
                     aria-labelledby="marketing-group-heading"
                     data-testid="marketing-toggle"
                     className={`analytics-switch ${draftMeta ? 'on' : 'off'}`}
-                    onClick={() => setDraftMeta(prev => !prev)}
+                    onClick={() => {
+                      setDraftMeta(prev => !prev);
+                      setMetaTouched(true);
+                    }}
                   >
                     <span className="analytics-switch-thumb" aria-hidden="true" />
                   </button>
