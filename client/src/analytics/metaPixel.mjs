@@ -23,6 +23,41 @@ const round = value => Math.round(value * 100) / 100;
 const orderId = value => (typeof value === 'string' && /^[a-f\d]{24}$/i.test(value) ? value : undefined);
 const safe = fn => (...args) => { try { return fn(...args); } catch { return false; } };
 
+const MAX_META_GET_URL = 1900;
+const META_GET_BASE_OVERHEAD = 750;
+const MAX_PENDING_EVENTS = 50;
+
+export const estimateMetaGetLength = (win, payload = {}) => {
+  let len = META_GET_BASE_OVERHEAD
+    + encodeURIComponent(String(win?.location?.href || '')).length
+    + encodeURIComponent(String(win?.document?.referrer || '')).length;
+  for (const [key, val] of Object.entries(payload || {})) {
+    if (val === undefined) continue;
+    const raw = typeof val === 'string' ? val : JSON.stringify(val);
+    len += encodeURIComponent(`cd[${key}]`).length + encodeURIComponent(raw).length + 2;
+  }
+  return len;
+};
+
+// Keep oversized multi-item events on Meta's CSP-allowed GET image transport without dropping order totals or falsifying subsets.
+export const fitMetaPayload = (win, payload = {}) => {
+  if (!payload || typeof payload !== 'object' || estimateMetaGetLength(win, payload) < MAX_META_GET_URL) {
+    return payload;
+  }
+  if ('contents' in payload) {
+    const withoutContents = { ...payload };
+    delete withoutContents.contents;
+    if (estimateMetaGetLength(win, withoutContents) < MAX_META_GET_URL) {
+      return withoutContents;
+    }
+  }
+  const summaryOnly = { ...payload };
+  delete summaryOnly.contents;
+  delete summaryOnly.content_ids;
+  delete summaryOnly.content_type;
+  return summaryOnly;
+};
+
 export const safeMetaPath = (path = '/') => {
   if (typeof path !== 'string' || /^\/admin(?:\/|$)/i.test(path)) return false;
   return PUBLIC_PATHS.has(path)
@@ -88,13 +123,17 @@ const toMetaContents = (items = []) => {
 };
 
 export function createMetaPixel({ win, pixelId = '', production = false, deployment = '', enabled = false }) {
-  let started = false;
+  let scriptStarted = false;
+  let scriptLoading = false;
   let loaded = false;
+  let initialized = false;
   let revoked = false;
   let failed = false;
   let consentGranted = false;
+  let loadSeq = 0;
   let currentPath;
   let lastPage;
+  let pending = [];
   const seen = new Set();
 
   const active = () => !!enabled && /^\d{10,20}$/.test(String(pixelId));
@@ -125,86 +164,159 @@ export function createMetaPixel({ win, pixelId = '', production = false, deploym
     && !win.navigator?.webdriver
     && safeMetaContext(win);
 
-  const start = () => {
+  const syncPath = () => {
+    if (currentPath !== win.location.pathname) {
+      currentPath = win.location.pathname;
+      seen.clear();
+      pending = pending.filter(entry => entry.path === currentPath);
+    }
+  };
+
+  const isPurchaseRecorded = (id) => {
+    try {
+      const previous = JSON.parse(win.localStorage.getItem(META_PURCHASE_KEY) || '[]');
+      return !Array.isArray(previous) || previous.includes(id);
+    } catch {
+      return false;
+    }
+  };
+
+  const recordPurchase = (id) => {
+    const previous = JSON.parse(win.localStorage.getItem(META_PURCHASE_KEY) || '[]');
+    if (!Array.isArray(previous) || previous.includes(id)) return false;
+    win.localStorage.setItem(META_PURCHASE_KEY, JSON.stringify([...previous.slice(-199), id]));
+    return true;
+  };
+
+  const ensureInitialized = () => {
+    if (!loaded || typeof win.fbq?.callMethod !== 'function' || !allowed()) return false;
+    if (!initialized) {
+      win.fbq('set', 'autoConfig', false, String(pixelId));
+      win.fbq('init', String(pixelId));
+      initialized = true;
+      consentGranted = true;
+    } else if (!consentGranted) {
+      win.fbq('consent', 'grant');
+      consentGranted = true;
+    }
+    return true;
+  };
+
+  const dispatchNow = (entry) => {
+    if (!loaded || !allowed() || entry.path !== win.location.pathname) return false;
+    if (!ensureInitialized()) return false;
+    if (entry.purchaseOrderId && !recordPurchase(entry.purchaseOrderId)) return false;
+    const fitted = fitMetaPayload(win, entry.payload);
+    if (entry.options) win.fbq('track', entry.eventName, fitted, entry.options);
+    else win.fbq('track', entry.eventName, fitted);
+    return true;
+  };
+
+  const flushPending = () => {
+    const queued = pending;
+    pending = [];
+    for (const entry of queued) {
+      if (!allowed()) {
+        guardInactive(false);
+        break;
+      }
+      if (entry.path !== win.location.pathname) continue;
+      dispatchNow(entry);
+    }
+  };
+
+  const ensureScript = () => {
     if (!allowed()) return false;
-    if (started) return true;
+    if (loaded || scriptLoading) return true;
     if (win.fbq
       || win.document.getElementById('evolexx-meta-pixel')
       || win.document.querySelector('script[src*="connect.facebook.net"]')) {
       return false;
     }
 
-    const fbq = function (...args) {
-      if (fbq.callMethod) fbq.callMethod.apply(fbq, args);
-      else fbq.queue.push(args);
+    const fbq = function () {
+      if (fbq.callMethod) fbq.callMethod.apply(fbq, arguments);
+      else fbq.queue.push(arguments);
     };
     fbq.push = fbq;
     fbq.loaded = true;
     fbq.version = '2.0';
     fbq.queue = [];
-    // Prevent Meta's SPA history listener from firing unfiltered PageViews on private routes.
+    // Prevent Meta's SPA history listener from firing unfiltered PageViews on private routes,
+    // while allowing our pathname-deduplicated manual PageView calls across SPA route transitions.
     fbq.disablePushState = true;
+    fbq.allowDuplicatePageViews = true;
     win.fbq = fbq;
     if (!win._fbq) win._fbq = fbq;
 
-    // Revoke and disable automatic config/advanced matching before initializing the pixel.
-    fbq('consent', 'revoke');
-    fbq('set', 'autoConfig', false, String(pixelId));
-    fbq('init', String(pixelId));
-    fbq('consent', 'grant');
-    consentGranted = true;
-
+    const seq = ++loadSeq;
     const script = win.document.createElement('script');
     script.id = 'evolexx-meta-pixel';
     script.async = true;
     script.referrerPolicy = 'strict-origin-when-cross-origin';
     script.src = 'https://connect.facebook.net/en_US/fbevents.js';
-    script.onload = () => { loaded = true; };
+    script.onload = () => {
+      if (seq !== loadSeq) return;
+      scriptLoading = false;
+      if (typeof win.fbq?.callMethod !== 'function') {
+        failed = true;
+        pending = [];
+        return;
+      }
+      loaded = true;
+      if (!allowed()) {
+        pending = [];
+        guardInactive(false);
+        return;
+      }
+      flushPending();
+    };
     script.onerror = () => {
+      if (seq !== loadSeq) return;
+      scriptLoading = false;
       failed = true;
       consentGranted = false;
-      try { win.fbq?.('consent', 'revoke'); } catch { /* Ignore cleanup failure. */ }
+      pending = [];
     };
-    started = true;
+
+    scriptStarted = true;
+    scriptLoading = true;
     win.document.head.appendChild(script);
     return true;
   };
 
-  const syncPath = () => {
-    if (currentPath !== win.location.pathname) {
-      currentPath = win.location.pathname;
-      seen.clear();
-    }
-  };
-
   const enforceContext = () => {
-    if (started && !safeMetaContext(win)) {
+    if (!safeMetaContext(win)) {
+      pending = [];
+      seen.clear();
       lastPage = undefined;
-      if (consentGranted) {
+      if (Array.isArray(win.fbq?.queue)) win.fbq.queue.length = 0;
+      if (loaded && initialized && consentGranted && typeof win.fbq?.callMethod === 'function') {
         consentGranted = false;
-        try { win.fbq?.('consent', 'revoke'); } catch { /* Ignore cleanup failure. */ }
+        try { win.fbq('consent', 'revoke'); } catch { /* Ignore cleanup failure. */ }
       }
     }
   };
 
-  const guardInactive = (reloadOnExpiry = false) => {
-    if (started && preference() !== 'granted') {
+  function guardInactive(reloadOnExpiry = false) {
+    if (scriptStarted && preference() !== 'granted') {
       stop(reloadOnExpiry);
       return;
     }
     enforceContext();
-  };
+  }
 
-  const track = (eventName, payload = {}, options) => {
+  const track = (eventName, payload = {}, options, purchaseOrderId) => {
     if (!allowed()) { guardInactive(false); return false; }
-    if (!start()) return false;
     syncPath();
-    if (!consentGranted) {
-      win.fbq('consent', 'grant');
-      consentGranted = true;
+    if (!ensureScript()) return false;
+    const entry = { path: win.location.pathname, eventName, payload, options, purchaseOrderId };
+    if (loaded) return dispatchNow(entry);
+    if (purchaseOrderId && (isPurchaseRecorded(purchaseOrderId) || pending.some(item => item.purchaseOrderId === purchaseOrderId))) {
+      return false;
     }
-    if (options) win.fbq('track', eventName, payload, options);
-    else win.fbq('track', eventName, payload);
+    if (pending.length >= MAX_PENDING_EVENTS) pending.shift();
+    pending.push(entry);
     return true;
   };
 
@@ -310,10 +422,7 @@ export function createMetaPixel({ win, pixelId = '', production = false, deploym
 
     const items = (order.orderItems || []).map(item => itemFromProduct(item.product, item.quantity, item.price)).filter(Boolean);
     if (!items.length || items.length !== order.orderItems.length) return false;
-
-    const previous = JSON.parse(win.localStorage.getItem(META_PURCHASE_KEY) || '[]');
-    if (!Array.isArray(previous) || previous.includes(id) || !start()) return false;
-    win.localStorage.setItem(META_PURCHASE_KEY, JSON.stringify([...previous.slice(-199), id]));
+    if (isPurchaseRecorded(id)) return false;
 
     return track(
       'Purchase',
@@ -326,13 +435,18 @@ export function createMetaPixel({ win, pixelId = '', production = false, deploym
         currency: 'LKR',
       },
       { eventID: `purchase_${id}` },
+      id,
     );
   };
 
-  const stop = (reload = true) => {
+  function stop(reload = true) {
     if (!win) return;
+    loadSeq += 1;
     revoked = true;
+    scriptLoading = false;
     consentGranted = false;
+    pending = [];
+    lastPage = undefined;
     const el = win.document.getElementById('evolexx-meta-pixel');
     if (el) {
       el.onload = null;
@@ -340,7 +454,9 @@ export function createMetaPixel({ win, pixelId = '', production = false, deploym
       el.remove();
     }
     if (Array.isArray(win.fbq?.queue)) win.fbq.queue.length = 0;
-    try { win.fbq?.('consent', 'revoke'); } catch { /* Ignore cleanup failure. */ }
+    if (loaded && initialized && typeof win.fbq?.callMethod === 'function') {
+      try { win.fbq('consent', 'revoke'); } catch { /* Ignore cleanup failure. */ }
+    }
     for (const cookie of win.document.cookie.split(';')) {
       const name = cookie.split('=')[0].trim();
       if (name !== '_fbp' && name !== '_fbc') continue;
@@ -348,8 +464,8 @@ export function createMetaPixel({ win, pixelId = '', production = false, deploym
         win.document.cookie = `${name}=;Max-Age=0;path=/${domain};SameSite=Lax;Secure`;
       }
     }
-    if (started && reload) win.location.reload();
-  };
+    if (scriptStarted && reload) win.location.reload();
+  }
 
   const consent = (value) => {
     if (!['granted', 'denied'].includes(value)) return false;
@@ -361,7 +477,7 @@ export function createMetaPixel({ win, pixelId = '', production = false, deploym
     if (value === 'denied') stop(saved);
     else if (saved) {
       revoked = false;
-      if (started) win.location.reload();
+      if (scriptStarted) win.location.reload();
       else page();
     }
     return saved;

@@ -25,6 +25,22 @@ const consentKey = 'evolexx.analytics-consent.v1';
 const marketingKey = 'evolexx.marketing-consent.v1';
 const headers = Object.fromEntries(require('../vercel.json').headers.find(h=>h.source==='/(.*)').headers.map(h=>[h.key,h.value]));
 const mime = { '.js':'application/javascript', '.css':'text/css', '.png':'image/png', '.svg':'image/svg+xml', '.ico':'image/x-icon', '.html':'text/html' };
+const metaMockScript = `(() => {
+ if (!window.fbq) return;
+ let locked = false;
+ const exec = (a) => {
+  const args = Array.from(a);
+  if (args[0] === 'consent') {
+   if (args[1] === 'revoke') { locked = true; window.__recordMeta(args); return; }
+   if (args[1] === 'grant') { locked = false; window.__recordMeta(args); drain(); return; }
+  }
+  if (locked) { window.fbq.queue.push(a); return; }
+  window.__recordMeta(args);
+ };
+ const drain = () => { while (window.fbq.queue && window.fbq.queue.length && !locked) exec(window.fbq.queue.shift()); };
+ window.fbq.callMethod = (...args) => exec(args);
+ drain();
+})();`;
 // Every request is intercepted. Approved host names here are virtual origins served
 // from client/build, not the real storefront. The Google tag is a local recorder.
 async function setup(page, options = {}) {
@@ -42,7 +58,7 @@ async function setup(page, options = {}) {
   }
   if (url.hostname==='connect.facebook.net') {
    state.metaTags++;
-   return route.fulfill({contentType:'application/javascript',body:`(() => { const q = window.fbq?.queue || []; const rec = a => window.__recordMeta(Array.from(a)); q.forEach(rec); if (window.fbq) window.fbq.callMethod = (...args) => rec(args); })();`});
+   return route.fulfill({contentType:'application/javascript',body:metaMockScript});
   }
   if (url.hostname==='www.facebook.com') {
    state.metaHits.push(['network', url.pathname]);
@@ -263,11 +279,11 @@ test('Meta Pixel stays off before marketing opt-in, initializes once on consent,
  await acceptMarketing(page);
  await expect.poll(()=>state.metaTags).toBe(1);
  await expect.poll(()=>metaTracked(state,'PageView').length).toBe(1);
- expect(state.metaHits[0]).toEqual(['consent','revoke']);
- expect(state.metaHits[1]).toEqual(['set','autoConfig',false,'2708545502919190']);
- expect(state.metaHits[2]).toEqual(['init','2708545502919190']);
- expect(state.metaHits[3]).toEqual(['consent','grant']);
+ expect(state.metaHits[0]).toEqual(['set','autoConfig',false,'2708545502919190']);
+ expect(state.metaHits[1]).toEqual(['init','2708545502919190']);
+ expect(await page.evaluate(()=>window.fbq?.queue?.length)).toBe(0);
  expect(await page.evaluate(()=>window.fbq?.disablePushState)).toBe(true);
+ expect(await page.evaluate(()=>window.fbq?.allowDuplicatePageViews)).toBe(true);
 
  await navigate(page,'/product/fixture-phone');
  await expect.poll(()=>metaTracked(state,'ViewContent').length).toBe(1);
@@ -419,6 +435,7 @@ test('in-flight Meta script withdrawal sends no events, Meta errors never break 
  await errPage.goto(origin + '/product/fixture-phone');
  await acceptMarketing(errPage);
  await expect.poll(() => errState.metaTags).toBe(1);
+ await expect.poll(() => metaTracked(errState, 'ViewContent').length).toBe(1);
  await errPage.evaluate(() => { if (window.fbq) window.fbq.callMethod = () => { throw new Error('Simulated Meta failure'); }; });
  await errPage.getByRole('button', { name: 'ADD TO CART', exact: true }).click();
  await expect.poll(() => named(errState, 'add_to_cart').length).toBe(1);
@@ -430,4 +447,79 @@ test('in-flight Meta script withdrawal sends no events, Meta errors never break 
  expect(errState.errors).toEqual([]);
  expect(state.errors).toEqual([]);
  await errCtx.close();
+});
+
+test('delayed script handles private navigation, round-trip re-entry, mid-flight expiry, and script load failure safely', async ({ browser }) => {
+ // 1. Navigate to private /order/ before fbevents.js loads: zero init/events on private route.
+ const ctx1 = await browser.newContext();
+ const p1 = await ctx1.newPage();
+ let rel1;
+ const wait1 = new Promise(r => { rel1 = r; });
+ const s1 = await setup(p1, { loggedIn: true });
+ await p1.route('https://connect.facebook.net/**', async r => { s1.metaTags++; await wait1; return r.fulfill({ contentType: 'application/javascript', body: metaMockScript }); });
+ await p1.goto(origin + '/');
+ await acceptMarketing(p1);
+ await expect.poll(() => s1.metaTags).toBe(1);
+ await navigate(p1, '/order/6975ca688bfcea629f5f52f5');
+ rel1();
+ await p1.waitForTimeout(300);
+ expect(s1.metaHits).toEqual([]);
+ expect(s1.errors).toEqual([]);
+ await ctx1.close();
+
+ // 2. Round-trip /product/fixture-phone -> /order/... -> / before script load: discards stale product events and initializes cleanly on /.
+ const ctx2 = await browser.newContext();
+ const p2 = await ctx2.newPage();
+ let rel2;
+ const wait2 = new Promise(r => { rel2 = r; });
+ const s2 = await setup(p2, { loggedIn: true });
+ await p2.route('https://connect.facebook.net/**', async r => { s2.metaTags++; await wait2; return r.fulfill({ contentType: 'application/javascript', body: metaMockScript }); });
+ await p2.goto(origin + '/product/fixture-phone');
+ await acceptMarketing(p2);
+ await expect.poll(() => s2.metaTags).toBe(1);
+ await navigate(p2, '/order/6975ca688bfcea629f5f52f5');
+ await navigate(p2, '/');
+ rel2();
+ await expect.poll(() => metaTracked(s2, 'PageView').length).toBe(1);
+ expect(metaTracked(s2, 'ViewContent')).toHaveLength(0);
+ expect(s2.metaHits.slice(0, 2)).toEqual([['set', 'autoConfig', false, '2708545502919190'], ['init', '2708545502919190']]);
+ expect(await p2.evaluate(() => window.fbq?.queue?.length)).toBe(0);
+ expect(s2.errors).toEqual([]);
+ await ctx2.close();
+
+ // 3. Consent expires before delayed script resolves: zero init/events.
+ const ctx3 = await browser.newContext();
+ const p3 = await ctx3.newPage();
+ let rel3;
+ const wait3 = new Promise(r => { rel3 = r; });
+ const s3 = await setup(p3);
+ await p3.route('https://connect.facebook.net/**', async r => { s3.metaTags++; await wait3; return r.fulfill({ contentType: 'application/javascript', body: metaMockScript }); });
+ await p3.goto(origin + '/');
+ await acceptMarketing(p3);
+ await expect.poll(() => s3.metaTags).toBe(1);
+ await p3.evaluate(k => localStorage.setItem(k, JSON.stringify({ version: 1, value: 'granted', time: Date.now() - 181 * 86400000 })), marketingKey);
+ rel3();
+ await p3.waitForTimeout(300);
+ expect(s3.metaHits).toEqual([]);
+ await ctx3.close();
+
+ // 4. Script loading failure leaves GA4, Cloudflare, cart, and checkout completely functional.
+ const ctx4 = await browser.newContext();
+ const p4 = await ctx4.newPage();
+ const s4 = await setup(p4, { loggedIn: true });
+ await p4.route('https://connect.facebook.net/**', r => { s4.metaTags++; return r.abort('failed'); });
+ await p4.goto(origin + '/product/fixture-phone');
+ await acceptMarketing(p4);
+ await expect.poll(() => s4.metaTags).toBe(1);
+ await p4.getByRole('button', { name: 'ADD TO CART', exact: true }).click();
+ await expect.poll(() => named(s4, 'add_to_cart').length).toBe(1);
+ await navigate(p4, '/checkout');
+ await shipping(p4);
+ await p4.getByRole('button', { name: 'Place Order', exact: true }).click();
+ await expect(p4).toHaveURL(/\/order\//);
+ await expect.poll(() => named(s4, 'purchase').length).toBe(1);
+ expect(s4.metaHits).toEqual([]);
+ expect(s4.traffic).toBe(1);
+ expect(s4.errors).toEqual([]);
+ await ctx4.close();
 });

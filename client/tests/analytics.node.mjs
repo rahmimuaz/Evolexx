@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createAnalytics, CONSENT_KEY, itemFromProduct, safeSearch, safePage, safeCampaign } from '../src/analytics/core.mjs';
 import { createAutomaticTraffic, publicTrafficPath } from '../src/analytics/automaticTraffic.mjs';
-import { createMetaPixel, MARKETING_CONSENT_KEY, META_PURCHASE_KEY, safeMetaPath, safeMetaQuery, safeMetaContext } from '../src/analytics/metaPixel.mjs';
+import { createMetaPixel, fitMetaPayload, estimateMetaGetLength, MARKETING_CONSENT_KEY, META_PURCHASE_KEY, safeMetaPath, safeMetaQuery, safeMetaContext } from '../src/analytics/metaPixel.mjs';
 const product = { _id: '6975ca688bfcea629f5f52f4', name: 'iPhone 16', category: 'Electronics', details: { brand: 'Apple' }, price: 1000, email: 'secret@example.com', images: ['private'] };
 const item = itemFromProduct(product, 2);
 function fixture(overrides = {}, store = new Map()) {
@@ -152,8 +152,8 @@ test('enabled flag gates consent UI availability independently of hostname check
 });
 
 function metaFixture(overrides = {}, store = new Map()) {
- const scripts = []; let reloads = 0;
- let cookieStr = ''; const cookieWrites = [];
+ const scripts = []; let reloads = 0; let locked = false; let preLoadQueueLen = 0;
+ let cookieStr = ''; const cookieWrites = []; const dispatched = [];
  const win = {
   location: { hostname: 'www.evolexx.lk', protocol: 'https:', pathname: '/', search: '', hash: '', origin: 'https://www.evolexx.lk', reload: () => reloads++ },
   navigator: { webdriver: false },
@@ -168,10 +168,37 @@ function metaFixture(overrides = {}, store = new Map()) {
    head: { appendChild: s => scripts.push(s) },
   },
  };
+ const drain = () => {
+  while (win.fbq?.queue?.length && !locked) {
+   execute(win.fbq.queue.shift());
+  }
+ };
+ const execute = (args) => {
+  const arr = Array.from(args);
+  if (arr[0] === 'consent') {
+   if (arr[1] === 'revoke') { locked = true; dispatched.push(arr); return; }
+   if (arr[1] === 'grant') { locked = false; dispatched.push(arr); drain(); return; }
+  }
+  if (locked) {
+   win.fbq.queue.push(args);
+   return;
+  }
+  dispatched.push(arr);
+ };
  const meta = createMetaPixel({ win, pixelId: '2708545502919190', production: true, deployment: 'production', enabled: true, ...overrides });
- const calls = () => (win.fbq?.queue || []).map(v => Array.from(v));
- const tracked = () => calls().filter(v => v[0] === 'track');
- return { win, scripts, meta, store, calls, tracked, cookieWrites, reloads: () => reloads };
+ const loadLibrary = () => {
+  const scriptEl = scripts[0];
+  if (!scriptEl || !win.fbq) return false;
+  preLoadQueueLen = win.fbq.queue.length;
+  win.fbq.callMethod = function (...a) { execute(a); };
+  drain();
+  scriptEl.onload?.();
+  return true;
+ };
+ const calls = () => dispatched.slice();
+ const tracked = () => dispatched.filter(v => v[0] === 'track');
+ const remainingQueue = () => (win.fbq?.queue || []).map(v => Array.from(v));
+ return { win, scripts, meta, store, calls, tracked, cookieWrites, reloads: () => reloads, loadLibrary, isLocked: () => locked, preLoadQueueLen: () => preLoadQueueLen, remainingQueue };
 }
 
 test('Meta Pixel is disabled by default until explicit marketing opt-in and preserves independent GA4/Meta preferences', () => {
@@ -192,11 +219,16 @@ test('Meta Pixel is disabled by default until explicit marketing opt-in and pres
  assert.equal(m.scripts[0].src, 'https://connect.facebook.net/en_US/fbevents.js');
  assert.equal(m.scripts[0].async, true);
  assert.equal(m.win.fbq.disablePushState, true);
- assert.deepEqual(m.calls().slice(0, 4), [
-  ['consent', 'revoke'],
+ assert.equal(m.win.fbq.allowDuplicatePageViews, true);
+ // Application buffers pending events instead of pushing lock-prone commands to fbq.queue before fbevents.js loads.
+ assert.equal(m.win.fbq.queue.length, 0);
+ assert.equal(m.loadLibrary(), true);
+ assert.equal(m.preLoadQueueLen(), 0);
+ assert.equal(m.isLocked(), false);
+ assert.equal(m.remainingQueue().length, 0);
+ assert.deepEqual(m.calls().slice(0, 2), [
   ['set', 'autoConfig', false, '2708545502919190'],
   ['init', '2708545502919190'],
-  ['consent', 'grant'],
  ]);
  assert.equal(m.tracked().length, 1);
  assert.equal(m.tracked()[0][1], 'PageView');
@@ -207,9 +239,11 @@ test('Meta Pixel withdrawal revokes consent, deletes _fbp/_fbc cookies, removes 
  const f = metaFixture();
  f.store.set('userInfo', 'essential');
  f.meta.consent('granted');
+ f.loadLibrary();
  f.win.document.cookie = '_fbp=fb.1.123; _fbc=fb.1.456; essential=stay';
  assert.equal(f.meta.consent('denied'), true);
  assert.equal(f.reloads(), 1);
+ assert.deepEqual(f.calls().at(-1), ['consent', 'revoke']);
  assert.ok(f.cookieWrites.some(c => /_fbp=;Max-Age=0/.test(c)));
  assert.ok(f.cookieWrites.some(c => /_fbc=;Max-Age=0/.test(c)));
  assert.equal(f.store.get('userInfo'), 'essential');
@@ -226,6 +260,7 @@ test('Meta Pixel expires after 180 days, malformed storage fails closed, and fai
  }
  const f = metaFixture();
  f.meta.consent('granted');
+ f.loadLibrary();
  f.win.localStorage.setItem = () => { throw new Error('quota'); };
  assert.equal(f.meta.consent('denied'), false);
  assert.equal(f.reloads(), 0);
@@ -274,6 +309,7 @@ test('Meta Pixel excludes dev, preview, disabled flag, bad pixel IDs, admin, bot
 test('Meta Pixel maps standard events with sanitized payloads, deduplicates SPA views and purchases, and blocks historical purchase replay', () => {
  const f = metaFixture();
  f.meta.consent('granted');
+ f.loadLibrary();
  assert.equal(f.meta.page(), false); // Dedupes same pathname.
  f.win.location.pathname = '/product/iphone-16';
  assert.equal(f.meta.page(), true);
@@ -314,28 +350,79 @@ test('Meta Pixel maps standard events with sanitized payloads, deduplicates SPA 
 test('already-initialized Meta Pixel revokes consent on sensitive SPA routes and re-grants on return to public routes', () => {
  const f = metaFixture();
  f.meta.consent('granted');
+ f.loadLibrary();
  assert.equal(f.tracked().length, 1);
  f.win.location.pathname = '/order/6975ca688bfcea629f5f52f5';
  assert.equal(f.meta.page(), false);
  assert.deepEqual(f.calls().at(-1), ['consent', 'revoke']);
+ assert.equal(f.isLocked(), true);
  assert.equal(f.meta.event('whatsapp_click'), false);
  f.win.location.pathname = '/';
  assert.equal(f.meta.page(), true);
+ assert.equal(f.isLocked(), false);
  assert.deepEqual(f.calls().slice(-2), [['consent', 'grant'], ['track', 'PageView', {}]]);
 });
 
-test('in-flight withdrawal clears queued events before script load, mid-session expiry stops safely, and Meta errors never throw', () => {
- const f = metaFixture();
- f.meta.consent('granted');
- const scriptEl = f.scripts[0];
- assert.ok(scriptEl.onload);
- assert.equal(f.meta.consent('denied'), true);
- assert.equal(scriptEl.onload, null);
- assert.deepEqual(f.calls(), [['consent', 'revoke']]);
+test('delayed script load handles private routes, round-trips, withdrawal, expiry, errors and stale callbacks without deadlock', () => {
+ // Delayed ViewContent on public page flushes in order after script loads.
+ const delayed = metaFixture();
+ delayed.win.location.pathname = '/product/iphone-16';
+ delayed.meta.consent('granted');
+ delayed.meta.event('view_item', { items: [item] }, true);
+ assert.equal(delayed.calls().length, 0);
+ delayed.loadLibrary();
+ assert.deepEqual(delayed.calls().map(c => c[0]), ['set', 'init', 'track', 'track']);
+ assert.deepEqual(delayed.tracked().map(t => t[1]), ['PageView', 'ViewContent']);
 
- // Mid-session 180-day expiry: event/purchase stop without reload, page() reloads.
+ // In-flight withdrawal cancels pending events; even a manually invoked stale onload cannot restart Meta.
+ const withdrawn = metaFixture();
+ withdrawn.meta.consent('granted');
+ const savedOnload = withdrawn.scripts[0].onload;
+ assert.equal(withdrawn.meta.consent('denied'), true);
+ assert.equal(withdrawn.scripts.length, 0);
+ assert.equal(withdrawn.win.fbq.queue.length, 0);
+ withdrawn.win.fbq.callMethod = (...a) => withdrawn.calls().push(a);
+ savedOnload?.();
+ assert.equal(withdrawn.calls().length, 0);
+
+ // Navigating to a private route before fbevents.js loads discards pending events and skips init on private route,
+ // then later returning to a public route initializes once cleanly without any lock.
+ const priv = metaFixture();
+ priv.meta.consent('granted');
+ priv.win.location.pathname = '/order/6975ca688bfcea629f5f52f5';
+ assert.equal(priv.meta.page(), false);
+ priv.loadLibrary();
+ assert.equal(priv.calls().length, 0);
+ assert.equal(priv.isLocked(), false);
+ priv.win.location.pathname = '/';
+ assert.equal(priv.meta.page(), true);
+ assert.deepEqual(priv.calls().map(c => c[0]), ['set', 'init', 'track']);
+
+ // Round-trip public -> private -> public ALL before script load discards stale pre-private events.
+ const rt = metaFixture();
+ rt.win.location.pathname = '/product/iphone-16';
+ rt.meta.consent('granted');
+ rt.meta.event('view_item', { items: [item] }, true);
+ rt.win.location.pathname = '/order/6975ca688bfcea629f5f52f5';
+ assert.equal(rt.meta.page(), false);
+ rt.win.location.pathname = '/';
+ assert.equal(rt.meta.page(), true);
+ rt.loadLibrary();
+ assert.deepEqual(rt.calls().map(c => c[0]), ['set', 'init', 'track']);
+ assert.equal(rt.tracked().length, 1);
+ assert.equal(rt.tracked()[0][1], 'PageView');
+
+ // Mid-session expiry before script loads stops cleanly without init.
+ const preExp = metaFixture();
+ preExp.meta.consent('granted');
+ preExp.store.set(MARKETING_CONSENT_KEY, JSON.stringify({ version: 1, value: 'granted', time: Date.now() - 181 * 86400000 }));
+ preExp.loadLibrary();
+ assert.equal(preExp.calls().length, 0);
+
+ // Mid-session expiry after load: event stops without reload, page() reloads.
  const exp = metaFixture();
  exp.meta.consent('granted');
+ exp.loadLibrary();
  exp.win.document.cookie = '_fbp=fb.1.999';
  exp.store.set(MARKETING_CONSENT_KEY, JSON.stringify({ version: 1, value: 'granted', time: Date.now() - 181 * 86400000 }));
  assert.equal(exp.meta.event('add_to_cart', { items: [item] }), false);
@@ -344,10 +431,75 @@ test('in-flight withdrawal clears queued events before script load, mid-session 
  assert.equal(exp.meta.page(), false);
  assert.equal(exp.reloads(), 1);
 
+ // Script load failure clears state cleanly and blocks stale callbacks.
+ const failedScript = metaFixture();
+ failedScript.meta.consent('granted');
+ const staleLoad = failedScript.scripts[0].onload;
+ failedScript.scripts[0].onerror();
+ staleLoad?.();
+ assert.equal(failedScript.calls().length, 0);
+ assert.equal(failedScript.meta.event('add_to_cart', { items: [item] }), false);
+
  // Throwing fbq.callMethod is contained safely without breaking callers.
  const broken = metaFixture();
  broken.meta.consent('granted');
+ broken.loadLibrary();
  broken.win.fbq.callMethod = () => { throw new Error('Meta boom'); };
  assert.doesNotThrow(() => broken.meta.event('add_to_cart', { items: [item] }));
  assert.equal(broken.meta.event('add_to_cart', { items: [item] }), false);
+});
+
+test('fitMetaPayload keeps GET URLs under conservative CSP ceiling without truncating item arrays or altering totals', () => {
+ const win = { location: { href: 'https://www.evolexx.lk/checkout' }, document: { referrer: '' } };
+ const makeItems = count => Array.from({ length: count }, (_, i) => ({
+  item_id: `6975ca688bfcea629f5f52${String(i).padStart(2, '0')}`,
+  item_name: 'Phone',
+  category: 'Phones',
+  price: 1000,
+  quantity: 1,
+ }));
+
+ const small = {
+  content_ids: makeItems(1).map(i => i.item_id),
+  contents: [{ id: makeItems(1)[0].item_id, quantity: 1, item_price: 1000 }],
+  content_type: 'product',
+  num_items: 1,
+  value: 1000,
+  currency: 'LKR',
+ };
+ const fittedSmall = fitMetaPayload(win, small);
+ assert.deepEqual(fittedSmall, small);
+
+ const medItems = makeItems(20);
+ const medium = {
+  content_ids: medItems.map(i => i.item_id),
+  contents: medItems.map(i => ({ id: i.item_id, quantity: 1, item_price: 1000 })),
+  content_type: 'product',
+  num_items: 20,
+  value: 20000,
+  currency: 'LKR',
+ };
+ const fittedMedium = fitMetaPayload(win, medium);
+ assert.equal('contents' in fittedMedium, false);
+ assert.equal(fittedMedium.content_ids.length, 20);
+ assert.equal(fittedMedium.num_items, 20);
+ assert.equal(fittedMedium.value, 20000);
+ assert.equal(fittedMedium.currency, 'LKR');
+ assert.ok(estimateMetaGetLength(win, fittedMedium) < 1900);
+
+ const largeItems = makeItems(50);
+ const large = {
+  content_ids: largeItems.map(i => i.item_id),
+  contents: largeItems.map(i => ({ id: i.item_id, quantity: 1, item_price: 1000 })),
+  content_type: 'product',
+  num_items: 50,
+  value: 50000,
+  currency: 'LKR',
+ };
+ const fittedLarge = fitMetaPayload(win, large);
+ assert.equal('contents' in fittedLarge, false);
+ assert.equal('content_ids' in fittedLarge, false);
+ assert.equal('content_type' in fittedLarge, false);
+ assert.deepEqual(fittedLarge, { num_items: 50, value: 50000, currency: 'LKR' });
+ assert.ok(estimateMetaGetLength(win, fittedLarge) < 1900);
 });
