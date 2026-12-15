@@ -16,6 +16,7 @@ import toBeShippedRoutes from './routes/toBeShippedRoutes.js'; // <--- NEW: Impo
 import settingsRoutes from './routes/settingsRoutes.js'; // Import settings routes
 import localSaleRoutes from './routes/localSaleRoutes.js';
 import returnRoutes from './routes/returnRoutes.js'; // Import local sales routes
+import feedRoutes from './routes/feedRoutes.js';
 import { generateSitemap } from './controllers/sitemapController.js';
 
 
@@ -57,6 +58,7 @@ app.use('/api/tobeshipped', toBeShippedRoutes);
 app.use('/api/settings', settingsRoutes);
 app.use('/api/local-sales', localSaleRoutes);
 app.use('/api/returns', returnRoutes);
+app.use('/api/feeds', feedRoutes);
 
 
 

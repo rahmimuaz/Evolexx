@@ -1,5 +1,6 @@
 import { escapeRegex } from '../utils/validation.js';
 import { timeMongo, recordCatalogError } from '../middleware/apiDiagnostics.js';
+import { invalidateMetaCatalogFeedCache } from '../services/metaCatalogFeed.js';
 // backend/controllers/productController.js
 
 import Product from '../models/Product.js';
@@ -393,6 +394,7 @@ export const createProduct = async (req, res) => {
     });
 
     const savedProduct = await newProduct.save();
+    invalidateMetaCatalogFeedCache();
     res.status(201).json(serializeProduct(savedProduct));
 
   } catch (error) {
@@ -613,6 +615,7 @@ export const updateProduct = async (req, res) => {
       return res.status(404).json({ message: 'Product not found after update attempt.' });
     }
 
+    invalidateMetaCatalogFeedCache();
     res.status(200).json(serializeProduct(updatedProduct));
 
   } catch (error) {
@@ -659,6 +662,7 @@ export const deleteProduct = async (req, res) => {
     }
 
     await Product.findByIdAndDelete(req.params.id);
+    invalidateMetaCatalogFeedCache();
     res.status(200).json({ message: 'Product and associated images deleted successfully.' });
 
   } catch (error) {
