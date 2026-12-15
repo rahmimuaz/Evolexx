@@ -37,6 +37,7 @@ export default function AnalyticsConsent() {
   const metaActive = metaPixel.enabled();
   const active = gaActive || metaActive;
   const metaOptOut = metaPixel.consentMode() === 'opt-out';
+  const metaCapiDisclosed = process.env.REACT_APP_META_CAPI_ENABLED === 'true';
   const { pathname } = useLocation();
   const [open, setOpen] = useState(false);
   const [error, setError] = useState(false);
@@ -245,7 +246,11 @@ export default function AnalyticsConsent() {
               <div className="analytics-group">
                 <div className="analytics-group-header">
                   <div className="analytics-group-title">
-                    <h3 id="marketing-group-heading">Marketing &amp; advertising (Meta Pixel)</h3>
+                    <h3 id="marketing-group-heading">
+                      {metaCapiDisclosed
+                        ? 'Marketing & advertising (Meta Pixel & Conversions API)'
+                        : 'Marketing & advertising (Meta Pixel)'}
+                    </h3>
                     <span className={`analytics-status ${draftMeta ? 'on' : 'off'}`}>
                       {draftMeta ? 'ON' : 'OFF'}
                     </span>
@@ -266,9 +271,13 @@ export default function AnalyticsConsent() {
                   </button>
                 </div>
                 <p>
-                  {metaOptOut
-                    ? 'Meta Pixel measures public store visits, product interest and completed orders for EVOLEXX advertising unless switched off here, without automatic form collection. Turning it off reloads this page and removes Meta cookies.'
-                    : 'Optional Meta Pixel is off by default and only loads if you turn this on and save preferences. It measures public store visits, product interest and completed orders without automatic form collection. Turning it off reloads this page and removes Meta cookies.'}
+                  {metaCapiDisclosed
+                    ? metaOptOut
+                      ? 'Meta Pixel measures browser-side visits, product interest and completed orders without automatic form collection, and Meta Conversions API sends server-side Purchase events for placed orders using minimized hashed customer matching information (SHA-256 hashed email and account ID), sanitized Meta browser identifiers, verified IP address and user agent unless switched off here. Turning this off stops browser and future server-side Meta measurement on this browser (and syncs to your account when online), reloads this page and removes Meta cookies.'
+                      : 'Optional Meta advertising measurement is off by default and activates only if you turn this on and save preferences. When enabled, Meta Pixel measures browser-side visits, product interest and completed orders without automatic form collection, and Meta Conversions API sends server-side Purchase events for placed orders using minimized hashed customer matching information (SHA-256 hashed email and account ID), sanitized Meta browser identifiers, verified IP address and user agent. Turning this off stops browser and future server-side Meta measurement on this browser (and syncs to your account when online), reloads this page and removes Meta cookies.'
+                    : metaOptOut
+                      ? 'Meta Pixel measures public store visits, product interest and completed orders for EVOLEXX advertising unless switched off here, without automatic form collection. Turning it off reloads this page and removes Meta cookies.'
+                      : 'Optional Meta Pixel is off by default and only loads if you turn this on and save preferences. It measures public store visits, product interest and completed orders without automatic form collection. Turning it off reloads this page and removes Meta cookies.'}
                 </p>
               </div>
             )}

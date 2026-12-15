@@ -612,14 +612,27 @@ test('glassmorphism cookie modal supports Escape, keyboard switches, backdrop cl
  expect(triggerStyle.left).toBeLessThan(40);
 });
 
-test('privacy policy discloses server-side Conversions API only when REACT_APP_META_CAPI_ENABLED=true', async ({ page }) => {
+test('privacy policy and cookie settings modal disclose server-side Conversions API only when REACT_APP_META_CAPI_ENABLED=true', async ({ page }) => {
  const state = await setup(page, { rootDir: capiDisclosedBuild });
  await page.goto(origin + '/privacy-policy');
  const content = page.locator('.legal-content');
  await expect(content).toContainText('Meta Platforms (Meta Pixel and Conversions API)');
  await expect(content).toContainText('purchase_<orderId>');
  await expect(content).toContainText('telephone numbers, full names, street addresses');
- await expect(content).toContainText('cancels pending delivery retries for signed-in accounts');
+ await expect(content).toContainText('syncs the withdrawal to your EVOLEXX account and cancels pending delivery retries when a network connection is available');
+ await expect(content).toContainText('offline or the account sync request cannot reach our server');
+
+ await openPreferences(page);
+ const modal = page.getByTestId('cookie-preferences-modal');
+ await expect(modal.locator('#marketing-group-heading')).toHaveText('Marketing & advertising (Meta Pixel & Conversions API)');
+ await expect(modal).toContainText('browser-side visits, product interest and completed orders');
+ await expect(modal).toContainText('server-side Purchase events');
+ await expect(modal).toContainText('hashed customer matching information (SHA-256 hashed email and account ID)');
+ await expect(modal).toContainText('syncs to your account when online');
+ await acceptMarketing(page);
+ await expect.poll(() => metaTracked(state, 'PageView').length).toBe(1);
+ await withdrawMarketing(page);
+ await expect.poll(() => page.evaluate(k => JSON.parse(localStorage.getItem(k)).value, marketingKey)).toBe('denied');
  expect(state.errors).toEqual([]);
 });
 
@@ -679,13 +692,16 @@ test('GA4 changes never implicitly grant marketing; round-trip toggle is ignored
  expect(s2.errors).toEqual([]);
  await ctx2.close();
 
- // 6. Dark-launch Privacy Policy discloses account-level preference storage while omitting Conversions API
+ // 6. Dark-launch Privacy Policy discloses account-level preference storage and offline sync limitation while omitting Conversions API
  const ctx3 = await browser.newContext();
  const p3 = await ctx3.newPage();
  await setup(p3);
  await p3.goto(origin + '/privacy-policy');
  const pp = p3.locator('.legal-content');
  await expect(pp).toContainText('your marketing preference status and timestamp may also be stored on your EVOLEXX account');
+ await expect(pp).toContainText('offline or the account sync request cannot reach our server');
  await expect(pp).not.toContainText('Conversions API');
+ await openPreferences(p3);
+ await expect(p3.locator('#marketing-group-heading')).toHaveText('Marketing & advertising (Meta Pixel)');
  await ctx3.close();
 });
