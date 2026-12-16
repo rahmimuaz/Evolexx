@@ -12,6 +12,18 @@ import Product from '../models/Product.js';
 import asyncHandler from 'express-async-handler';
 import { sendEmail } from '../utils/sendEmail.js';
 import { sendOrderPurchaseCapi } from '../services/metaCapi.js';
+import OrderIdempotency from '../models/OrderIdempotency.js';
+import {
+  IDEMPOTENCY_KEY_PATTERN,
+  IDEMPOTENCY_TTL_MS,
+  STALE_LOCK_MS,
+  computeOrderBaseHash,
+  computeOrderRequestHash,
+  ensureOrderIdempotencyIndex,
+  generateClaimToken,
+  isUncertainCommitError,
+  parseIdempotencyKey,
+} from '../utils/orderIdempotency.js';
 
 // @desc    Get all orders (Admin)
 // @route   GET /api/orders
@@ -67,6 +79,99 @@ export const getOrders = asyncHandler(async (req, res) => {
   res.status(200).json(serializedOrders);
 });
 
+const normalizeShipmentAsOrder = shipment => ({
+  ...shipment,
+  _id: shipment.orderId,
+  shipmentId: shipment._id,
+  shippingAddress: {
+    fullName: shipment.customerName,
+    email: shipment.email,
+    phone: shipment.mobileNumber,
+    address: shipment.address,
+    city: shipment.city,
+    postalCode: shipment.postalCode,
+  },
+});
+
+const loadOrderForReplay = async (orderId, userId) => {
+  if (!orderId) return null;
+  let order = await Order.findById(orderId)
+    .populate('user', 'name email')
+    .populate('orderItems.product')
+    .lean();
+
+  if (!order) {
+    const shipment = await ToBeShipped.findOne({ orderId })
+      .populate('user', 'name email')
+      .populate('orderItems.product')
+      .lean();
+    if (shipment) order = normalizeShipmentAsOrder(shipment);
+  }
+
+  if (!order) return null;
+  const ownerId = order.user?._id || order.user;
+  if (String(ownerId) !== String(userId)) return null;
+  return {
+    ...order,
+    orderItems: serializeOrderItems(order.orderItems),
+  };
+};
+
+const sendIdempotentReplay = async (res, record, userId) => {
+  const replayed = await loadOrderForReplay(record?.orderId, userId);
+  if (!replayed) {
+    return res.status(409).json({
+      message: 'An order for this checkout attempt was already processed.',
+    });
+  }
+  res.set?.('X-Idempotent-Replayed', 'true');
+  return res.status(200).json(replayed);
+};
+
+// @desc    Read-only checkout idempotency recovery lookup
+// @route   GET /api/orders/idempotency/:key
+// @access  Private
+export const getOrderByIdempotencyKey = asyncHandler(async (req, res) => {
+  const key = typeof req.params?.key === 'string' ? req.params.key.trim() : '';
+  if (!IDEMPOTENCY_KEY_PATTERN.test(key)) {
+    throw badRequest('Invalid Idempotency-Key.');
+  }
+
+  const record = await OrderIdempotency.findOne({
+    user: req.user._id,
+    key,
+  }).lean();
+
+  if (!record) {
+    return res.status(404).json({
+      status: 'not_found',
+      message: 'No matching checkout attempt found.',
+    });
+  }
+
+  if (record.status === 'in_progress') {
+    return res.status(202).json({
+      status: 'in_progress',
+      message: 'Your order is currently being processed.',
+    });
+  }
+
+  const replayed = await loadOrderForReplay(record.orderId, req.user._id);
+  if (!replayed) {
+    return res.status(409).json({
+      status: 'deleted',
+      orderNumber: record.orderNumber,
+      message: 'An order for this checkout attempt was already processed.',
+    });
+  }
+
+  res.set?.('X-Idempotent-Replayed', 'true');
+  return res.status(200).json({
+    status: 'completed',
+    order: replayed,
+  });
+});
+
 // @desc    Get single order by ID
 // @route   GET /api/orders/:id
 // @access  Private
@@ -81,12 +186,7 @@ export const getOrderById = asyncHandler(async (req, res) => {
   if (!order) {
     const shipment = await ToBeShipped.findOne({ orderId: req.params.id })
       .populate('user', 'name email').populate('orderItems.product').lean();
-    if (shipment) order = {
-      ...shipment,
-      _id: shipment.orderId,
-      shipmentId: shipment._id,
-      shippingAddress: { fullName: shipment.customerName, email: shipment.email, phone: shipment.mobileNumber, address: shipment.address, city: shipment.city, postalCode: shipment.postalCode },
-    };
+    if (shipment) order = normalizeShipmentAsOrder(shipment);
   }
 
   if (!order) {
@@ -128,12 +228,142 @@ export const createOrder = asyncHandler(async (req, res) => {
 
   for (const field of requiredAddressFields) shippingAddress[field] = text(shippingAddress[field], field, 300);
   shippingAddress.email = validateEmail(shippingAddress.email);
+
+  const idempotencyKey = parseIdempotencyKey(req);
+  let claim = null;
+  let claimToken = null;
+  let requestHash = null;
+  let requestBaseHash = null;
+
+  if (idempotencyKey) {
+    const indexReady = await ensureOrderIdempotencyIndex();
+    if (!indexReady) {
+      return res.status(503).json({
+        message: 'Checkout protection is temporarily unavailable. Please try again shortly.',
+      });
+    }
+
+    requestBaseHash = computeOrderBaseHash({
+      shippingAddress,
+      paymentMethod,
+      bankTransferProof,
+    });
+
+    let intentItems = orderItems;
+    if (intentItems === undefined) {
+      const cartOwner = await User.findById(req.user._id).select('cart').lean();
+      if (!cartOwner) throw badRequest('User not found.');
+      intentItems = Array.isArray(cartOwner.cart) ? cartOwner.cart : [];
+      if (!intentItems.length) {
+        const existingCompleted = await OrderIdempotency.findOne({
+          user: req.user._id,
+          key: idempotencyKey,
+          status: 'completed',
+        }).lean();
+        if (existingCompleted) {
+          if (existingCompleted.requestBaseHash !== requestBaseHash) {
+            return res.status(409).json({
+              message: 'This Idempotency-Key was already used with different order details.',
+            });
+          }
+          return await sendIdempotentReplay(res, existingCompleted, req.user._id);
+        }
+        throw badRequest('No items in cart.');
+      }
+    }
+
+    requestHash = computeOrderRequestHash({
+      shippingAddress,
+      paymentMethod,
+      bankTransferProof,
+      items: intentItems,
+    });
+
+    claimToken = generateClaimToken();
+    const now = new Date();
+    const expiresAt = new Date(now.getTime() + IDEMPOTENCY_TTL_MS);
+
+    try {
+      claim = await OrderIdempotency.create({
+        user: req.user._id,
+        key: idempotencyKey,
+        requestHash,
+        requestBaseHash,
+        status: 'in_progress',
+        claimToken,
+        lockedAt: now,
+        expiresAt,
+      });
+    } catch (claimError) {
+      if (claimError?.code !== 11000) throw claimError;
+
+      const existing = await OrderIdempotency.findOne({
+        user: req.user._id,
+        key: idempotencyKey,
+      }).lean();
+
+      if (!existing) {
+        return res
+          .status(409)
+          .set('Retry-After', '2')
+          .json({ message: 'Your order is currently being processed. Please wait a moment.' });
+      }
+      if (existing.requestHash !== requestHash) {
+        return res.status(409).json({
+          message: 'This Idempotency-Key was already used with different order details.',
+        });
+      }
+      if (existing.status === 'completed') {
+        return await sendIdempotentReplay(res, existing, req.user._id);
+      }
+
+      const staleCutoff = new Date(Date.now() - STALE_LOCK_MS);
+      if (existing.lockedAt && new Date(existing.lockedAt) <= staleCutoff) {
+        claim = await OrderIdempotency.findOneAndUpdate(
+          {
+            _id: existing._id,
+            status: 'in_progress',
+            lockedAt: { $lte: staleCutoff },
+            requestHash,
+          },
+          {
+            $set: {
+              claimToken,
+              lockedAt: new Date(),
+              expiresAt: new Date(Date.now() + IDEMPOTENCY_TTL_MS),
+            },
+          },
+          { returnDocument: 'after' }
+        );
+      }
+
+      if (!claim) {
+        const latest = await OrderIdempotency.findOne({
+          user: req.user._id,
+          key: idempotencyKey,
+        }).lean();
+        if (latest && latest.requestHash !== requestHash) {
+          return res.status(409).json({
+            message: 'This Idempotency-Key was already used with different order details.',
+          });
+        }
+        if (latest?.status === 'completed') {
+          return await sendIdempotentReplay(res, latest, req.user._id);
+        }
+        return res
+          .status(409)
+          .set('Retry-After', '2')
+          .json({ message: 'Your order is currently being processed. Please wait a moment.' });
+      }
+    }
+  }
+
   let order;
   let finalOrderItems;
   let finalTotalPrice;
   const session = await mongoose.startSession();
   try {
-    // Reserving stock and creating the order succeed or roll back together.
+    // Reserving stock, committing the order, and fencing idempotency succeed or roll back together.
     await session.withTransaction(async () => {
       const user = await User.findById(req.user._id).session(session);
       if (!user) throw badRequest('User not found.');
@@ -144,6 +374,17 @@ export const createOrder = asyncHandler(async (req, res) => {
       const requestedItems = orderItems || user.cart;
       if (requestedItems.length > 50) throw badRequest('Too many order items.');
       if (!requestedItems.length) throw badRequest('No items in cart.');
+      if (claim && orderItems === undefined) {
+        const liveHash = computeOrderRequestHash({
+          shippingAddress,
+          paymentMethod,
+          bankTransferProof,
+          items: requestedItems,
+        });
+        if (liveHash !== requestHash) {
+          throw badRequest('Your cart changed during checkout. Please try again.');
+        }
+      }
       finalOrderItems = [];
       for (const item of requestedItems) {
         const product = await Product.findById(item.product).session(session);
@@ -180,7 +421,63 @@ export const createOrder = asyncHandler(async (req, res) => {
         user.cart = [];
         await user.save({ session });
       }
+      if (claim) {
+        const completion = await OrderIdempotency.updateOne(
+          { _id: claim._id, status: 'in_progress', claimToken },
+          {
+            $set: {
+              status: 'completed',
+              orderId: order._id,
+              orderNumber: order.orderNumber,
+              completedAt: new Date(),
+            },
+            $unset: { claimToken: '' },
+          },
+          { session }
+        );
+        if (completion.modifiedCount !== 1) {
+          const fenced = new Error('This checkout submission was superseded by a newer attempt.');
+          fenced.statusCode = 409;
+          fenced.idempotencyFenced = true;
+          throw fenced;
+        }
+      }
     });
+  } catch (txError) {
+    if (claim) {
+      let persisted = null;
+      let lookupFailed = false;
+      try {
+        persisted = await OrderIdempotency.findById(claim._id).lean();
+      } catch {
+        lookupFailed = true;
+      }
+
+      if (txError?.idempotencyFenced) {
+        return res
+          .status(409)
+          .set('Retry-After', '2')
+          .json({ message: 'This checkout submission was superseded by a newer attempt.' });
+      }
+
+      if (persisted?.status === 'completed' && persisted.requestHash === requestHash) {
+        return await sendIdempotentReplay(res, persisted, req.user._id);
+      }
+
+      if (
+        !lookupFailed &&
+        !isUncertainCommitError(txError) &&
+        persisted?.status === 'in_progress' &&
+        persisted?.claimToken === claimToken
+      ) {
+        await OrderIdempotency.deleteOne({
+          _id: claim._id,
+          status: 'in_progress',
+          claimToken,
+        }).catch(() => {});
+      }
+    }
+    throw txError;
   } finally {
     await session.endSession();
   }

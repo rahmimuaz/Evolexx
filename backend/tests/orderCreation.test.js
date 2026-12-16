@@ -4,7 +4,15 @@ import mongoose from 'mongoose';
 import Product from '../models/Product.js';
 import User from '../models/userModel.js';
 import Order from '../models/Order.js';
+import OrderIdempotency from '../models/OrderIdempotency.js';
 import { createOrder } from '../controllers/orderController.js';
+import {
+  computeOrderRequestHash,
+  createIdempotencyIndexVerifier,
+  hasUniqueUserKeyIndex,
+  parseIdempotencyKey,
+  resetIdempotencyIndexVerification,
+} from '../utils/orderIdempotency.js';
 
 process.env.DISABLE_EMAIL = 'true';
 delete process.env.ALERT_EMAIL_USER;
@@ -19,7 +27,13 @@ const request = () => ({ user: { _id: 'customer' }, body: {
 } });
 const invoke = async req => {
   let error;
-  const res = { statusCode: 200, status(code) { this.statusCode = code; return this; }, json(body) { this.body = body; } };
+  const res = {
+    statusCode: 200,
+    headers: {},
+    set(key, val) { this.headers[String(key).toLowerCase()] = val; return this; },
+    status(code) { this.statusCode = code; return this; },
+    json(body) { this.body = body; },
+  };
   await createOrder(req, res, err => { error = err; });
   return { res, error };
 };
@@ -93,4 +107,134 @@ test('unsupported payments and bank transfers without proof fail before reservin
     assert.equal(error.statusCode, 400);
   }
   assert.equal(start.mock.callCount(), 0);
+});
+
+test('parseIdempotencyKey allows omitted keys and rejects malformed keys', () => {
+  assert.equal(parseIdempotencyKey({ headers: {} }), null);
+  assert.equal(
+    parseIdempotencyKey({ headers: { 'idempotency-key': '  valid-key_1234567890  ' } }),
+    'valid-key_1234567890'
+  );
+  assert.throws(() => parseIdempotencyKey({ headers: { 'idempotency-key': 'short' } }), /Invalid Idempotency-Key/);
+  assert.throws(() => parseIdempotencyKey({ headers: { 'idempotency-key': 'bad key with spaces!' } }), /Invalid Idempotency-Key/);
+});
+
+test('computeOrderRequestHash normalizes attribute ordering and ignores volatile fields', () => {
+  const base = {
+    shippingAddress: {
+      fullName: ' Test ',
+      email: 'TEST@Example.com',
+      phone: '0771234567',
+      address: '123 Street',
+      city: 'Colombo',
+      postalCode: '00100',
+    },
+    paymentMethod: 'cod',
+    items: [
+      {
+        product: 'prod-1',
+        quantity: 2,
+        selectedVariation: { attributes: { color: 'Black', storage: '256GB' } },
+      },
+    ],
+  };
+  const variant = {
+    ...base,
+    marketingPreference: { status: 'granted', updatedAt: 999999 },
+    items: [
+      {
+        product: 'prod-1',
+        quantity: 2,
+        selectedVariation: { attributes: { storage: '256GB', color: 'Black' } },
+      },
+    ],
+  };
+  assert.equal(computeOrderRequestHash(base), computeOrderRequestHash(variant));
+});
+
+test('createIdempotencyIndexVerifier caches verified index and fails closed when missing', async () => {
+  assert.equal(hasUniqueUserKeyIndex([{ unique: true, key: { user: 1, key: 1 } }]), true);
+  assert.equal(hasUniqueUserKeyIndex([{ unique: false, key: { user: 1, key: 1 } }]), false);
+
+  let indexCalls = 0;
+  let synced = false;
+  const mockModel = {
+    collection: {
+      async indexes() {
+        indexCalls += 1;
+        return synced ? [{ unique: true, key: { user: 1, key: 1 } }] : [];
+      },
+    },
+    async syncIndexes() {
+      synced = false;
+    },
+  };
+  const verify = createIdempotencyIndexVerifier(mockModel);
+  assert.equal(await verify(), false);
+  synced = true;
+  assert.equal(await verify(), true);
+  const callsAfterPass = indexCalls;
+  assert.equal(await verify(), true);
+  assert.equal(indexCalls, callsAfterPass);
+});
+
+test('uncertain commit error recovers completed order without deleting claim, and preserves claim on lookup failure', async t => {
+  resetIdempotencyIndexVerification();
+  t.mock.method(OrderIdempotency.collection, 'indexes', async () => [{ unique: true, key: { user: 1, key: 1 } }]);
+
+  const { product, session } = setup(t);
+  let deleted = 0;
+  t.mock.method(OrderIdempotency, 'deleteOne', async () => {
+    deleted += 1;
+    return { deletedCount: 1 };
+  });
+
+  const claimDoc = { _id: 'claim-1', status: 'in_progress' };
+  t.mock.method(OrderIdempotency, 'create', async () => claimDoc);
+  t.mock.method(OrderIdempotency, 'updateOne', async () => ({ modifiedCount: 1 }));
+  t.mock.method(Order, 'create', async ([data]) => [{ ...data, _id: 'committed-order', createdAt: new Date() }]);
+
+  const unknownCommitErr = Object.assign(new Error('Commit result unknown'), {
+    errorLabels: ['UnknownTransactionCommitResult'],
+  });
+  session.withTransaction = async work => {
+    await work();
+    throw unknownCommitErr;
+  };
+
+  const req = request();
+  req.headers = { 'idempotency-key': 'idem-key-uncertain-commit-01' };
+
+  const expectedHash = computeOrderRequestHash({
+    shippingAddress: { ...req.body.shippingAddress },
+    paymentMethod: req.body.paymentMethod,
+    items: req.body.orderItems,
+  });
+
+  t.mock.method(OrderIdempotency, 'findById', () => ({
+    lean: async () => ({ _id: 'claim-1', status: 'completed', requestHash: expectedHash, orderId: 'committed-order' }),
+  }));
+  const replayedDoc = {
+    _id: 'committed-order',
+    orderNumber: 'OID-TEST',
+    user: { _id: 'customer' },
+    orderItems: [{ product, quantity: 2, price: 150 }],
+  };
+  t.mock.method(Order, 'findById', () => ({
+    populate() { return this; },
+    lean: async () => replayedDoc,
+  }));
+
+  const first = await invoke(req);
+  assert.ifError(first.error);
+  assert.equal(first.res.statusCode, 200);
+  assert.equal(deleted, 0);
+
+  t.mock.method(OrderIdempotency, 'findById', () => ({
+    lean: async () => { throw new Error('Primary unreachable'); },
+  }));
+  const second = await invoke(req);
+  assert.equal(second.error?.message, 'Commit result unknown');
+  assert.equal(deleted, 0);
+  resetIdempotencyIndexVerification();
 });

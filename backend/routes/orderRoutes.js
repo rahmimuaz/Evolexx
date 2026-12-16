@@ -2,6 +2,7 @@ import express from 'express';
 import {
   getOrders,
   getOrderById,
+  getOrderByIdempotencyKey,
   createOrder,
   updateOrderStatus,
   updatePaymentStatus,
@@ -24,6 +25,9 @@ router.route('/').get(protect, admin, getOrders).post(protect, createOrder);
 
 // My Orders - Requires authentication
 router.get('/myorders', protect, getMyOrders);
+
+// Checkout idempotency recovery lookup - Requires authentication
+router.get('/idempotency/:key', protect, getOrderByIdempotencyKey);
 
 // Order by ID - Requires authentication
 router.get('/:id', protect, getOrderById);

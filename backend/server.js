@@ -3,9 +3,11 @@ import mongoose from 'mongoose';
 import app from './app.js';
 import { expireOrders } from './services/expireOrders.js';
 import MetaCapiEvent from './models/MetaCapiEvent.js';
+import OrderIdempotency from './models/OrderIdempotency.js';
 if (!process.env.MONGODB_URI) throw new Error('MONGODB_URI is required.');
 await mongoose.connect(process.env.MONGODB_URI);
 MetaCapiEvent.syncIndexes().catch(err => console.error('MetaCapiEvent index sync failed:', err.name));
+OrderIdempotency.syncIndexes().catch(err => console.error('OrderIdempotency index sync failed:', err.name));
 const server = app.listen(process.env.PORT || 5001, () => console.log('API server started.'));
 let expiring = false;
 const timer = setInterval(async () => {
