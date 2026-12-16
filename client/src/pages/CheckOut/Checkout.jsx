@@ -3,13 +3,21 @@ import { useAnalyticsView } from '../../analytics/useAnalyticsView';
 import React, { useState, useEffect, useRef } from 'react';
 import { useCart } from '../../context/CartContext';
 import { useUser } from '../../context/UserContext';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, Link } from 'react-router-dom';
 import axios from '../../utils/api.js';
 import { toast } from 'react-toastify';
 import { FaMoneyBillWave, FaCreditCard, FaUniversity, FaCheck } from 'react-icons/fa';
 import BankTransferModal from '../Payment/BankTransferModal';
 import './Checkout.css';
 import { getItemPrice } from '../../utils/cartSelection';
+import {
+  clearCheckoutAttempt,
+  computeCartFingerprint,
+  computeCheckoutIntentHash,
+  generateIdempotencyKey,
+  loadCheckoutAttempt,
+  saveCheckoutAttempt,
+} from '../../utils/checkoutAttempt';
 import Footer from '../../components/Footer/Footer';
 
 const API_BASE_URL = process.env.REACT_APP_API_BASE_URL;
@@ -56,6 +64,102 @@ const Checkout = () => {
   const [isLoading, setIsLoading] = useState(false);
   const [showBankTransferModal, setShowBankTransferModal] = useState(false);
   const [bankTransferProofUrl, setBankTransferProofUrl] = useState(null);
+  const [activeAttempt, setActiveAttempt] = useState(null);
+  const [attemptNotice, setAttemptNotice] = useState('');
+  const [showResetConfirm, setShowResetConfirm] = useState(false);
+  const [checkingAttempt, setCheckingAttempt] = useState(false);
+  const submittingRef = useRef(false);
+  const recoveredKeyRef = useRef(null);
+
+  const completeRecoveredOrder = async (orderData) => {
+    analytics.purchase(orderData, 200);
+    if (typeof window !== 'undefined') clearCheckoutAttempt(window.sessionStorage);
+    recoveredKeyRef.current = null;
+    setActiveAttempt(null);
+    setAttemptNotice('');
+    setShowResetConfirm(false);
+    setBankTransferProofUrl(null);
+    if (cartItems.length > 0) {
+      await clearCart();
+    }
+    toast.success('Your order was already confirmed! Redirecting to order details.');
+    navigate(`/order/${orderData._id}`);
+  };
+
+  const checkAttemptStatus = async (key, { silentIfNotFound = false } = {}) => {
+    if (!key) return 'not_found';
+    setCheckingAttempt(true);
+    try {
+      const { data } = await axios.get(
+        `${API_BASE_URL}/api/orders/idempotency/${encodeURIComponent(key)}`
+      );
+      if (data?.status === 'completed' && data?.order?._id) {
+        await completeRecoveredOrder(data.order);
+        return 'completed';
+      }
+      if (data?.status === 'in_progress') {
+        setAttemptNotice(
+          'Your previous order is currently being processed by the server. Please wait a moment and check again before submitting a new order.'
+        );
+        return 'in_progress';
+      }
+      return 'unknown';
+    } catch (error) {
+      const status = error.response?.status;
+      if (status === 404) {
+        if (!silentIfNotFound) {
+          setAttemptNotice(
+            'No completed order was found for this attempt. You can safely retry placing your order or discard this attempt.'
+          );
+        }
+        return 'not_found';
+      }
+      if (status === 409 && error.response?.data?.status === 'deleted') {
+        setAttemptNotice(
+          'An order for this checkout attempt was already processed. Please check My Orders before placing another order.'
+        );
+        return 'deleted';
+      }
+      return 'unknown';
+    } finally {
+      setCheckingAttempt(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!user?._id || typeof window === 'undefined') {
+      recoveredKeyRef.current = null;
+      setActiveAttempt(null);
+      setAttemptNotice('');
+      setShowResetConfirm(false);
+      setBankTransferProofUrl(null);
+      return;
+    }
+    const currentFingerprint = cartItems.length > 0 ? computeCartFingerprint(cartItems) : null;
+    const saved = loadCheckoutAttempt(window.sessionStorage, user._id, currentFingerprint);
+    if (!saved) {
+      setActiveAttempt(null);
+      return;
+    }
+    setActiveAttempt(saved);
+    if (saved.state === 'uncertain') {
+      if (saved.paymentMethod === 'bank_transfer' && saved.proofId) {
+        setBankTransferProofUrl(prev => prev || saved.proofId);
+        setFormData(prev => (
+          prev.paymentMethod === 'bank_transfer' ? prev : { ...prev, paymentMethod: 'bank_transfer' }
+        ));
+      }
+      setAttemptNotice(
+        saved.cartChanged
+          ? 'Your cart changed while a previous checkout submission had an uncertain result. Checking status or viewing My Orders is recommended before placing a new order.'
+          : 'Your previous checkout attempt did not finish confirming. Re-submitting with the same details will safely recover it without creating a duplicate order.'
+      );
+      if (recoveredKeyRef.current !== saved.key) {
+        recoveredKeyRef.current = saved.key;
+        void checkAttemptStatus(saved.key, { silentIfNotFound: true });
+      }
+    }
+  }, [user?._id, cartItems]);
 
   // Update form data fields
   const handleInputChange = (e) => {
@@ -107,10 +211,33 @@ const Checkout = () => {
 
   // Payment method change handler
   const handlePaymentMethodChange = (e) => {
+    if (submittingRef.current || isLoading) return;
     const selectedMethod = e.target.value;
     if (selectedMethod === 'card') return; // prevent card selection
     setFormData(prev => ({ ...prev, paymentMethod: selectedMethod }));
     if (selectedMethod !== 'bank_transfer') setBankTransferProofUrl(null);
+  };
+
+  const handleResetAttempt = () => {
+    if (submittingRef.current || isLoading || checkingAttempt) return;
+    setShowResetConfirm(true);
+  };
+
+  const confirmResetAttempt = async () => {
+    if (submittingRef.current || isLoading || checkingAttempt) return;
+    if (activeAttempt?.key) {
+      const outcome = await checkAttemptStatus(activeAttempt.key, { silentIfNotFound: true });
+      if (outcome === 'completed' || outcome === 'in_progress') {
+        setShowResetConfirm(false);
+        return;
+      }
+    }
+    if (typeof window !== 'undefined') clearCheckoutAttempt(window.sessionStorage);
+    recoveredKeyRef.current = null;
+    setActiveAttempt(null);
+    setAttemptNotice('');
+    setShowResetConfirm(false);
+    setBankTransferProofUrl(null);
   };
 
   // Validation before submitting
@@ -145,9 +272,22 @@ const Checkout = () => {
 };
 
 
+  const submitOrderWithLock = async (proofUrl = null) => {
+    if (submittingRef.current) return false;
+    submittingRef.current = true;
+    setIsLoading(true);
+    try {
+      return await placeOrder(proofUrl);
+    } finally {
+      submittingRef.current = false;
+      setIsLoading(false);
+    }
+  };
+
   // Submit handler
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (submittingRef.current || isLoading) return;
 
     if (!validateForm()) return;
 
@@ -155,6 +295,12 @@ const Checkout = () => {
       toast.error('Please login to place an order');
       navigate('/login');
       return;
+    }
+    if (activeAttempt?.state === 'uncertain' && activeAttempt?.key) {
+      const outcome = await checkAttemptStatus(activeAttempt.key, { silentIfNotFound: true });
+      if (outcome === 'completed' || outcome === 'in_progress') {
+        return;
+      }
     }
     if (cartItems.length === 0) {
       toast.error('Your cart is empty');
@@ -164,57 +310,93 @@ const Checkout = () => {
     analytics.event('add_shipping_info', { items: cartAnalyticsItems(cartItems) }, true);
     analytics.event('add_payment_info', { items: cartAnalyticsItems(cartItems), payment_type: formData.paymentMethod }, true);
     if (formData.paymentMethod === 'bank_transfer') {
+      if (bankTransferProofUrl) {
+        await submitOrderWithLock(bankTransferProofUrl);
+        return;
+      }
       setShowBankTransferModal(true);
       return;
     }
 
-    setIsLoading(true);
-    try {
-      await placeOrder();
-    } finally {
-      setIsLoading(false);
-    }
+    await submitOrderWithLock(null);
   };
 
   // Place order API call
   const placeOrder = async (proofUrl = null) => {
+    const effectiveProof =
+      formData.paymentMethod === 'bank_transfer' ? (proofUrl || bankTransferProofUrl) : null;
+
+    const shippingAddress = {
+      fullName: formData.fullName,
+      email: formData.email,
+      address: formData.address,
+      city: formData.city,
+      postalCode: formData.postalCode,
+      phone: formData.phone
+    };
+
+    const orderItems = cartItems.map(item => {
+      const orderItem = {
+        product: item.product._id,
+        quantity: item.quantity
+      };
+
+      // Send only the selected attributes; the server determines price and stock.
+      if (item.product?.hasVariations && item.selectedVariation) {
+        orderItem.selectedVariation = {
+          attributes: item.selectedVariation.attributes
+        };
+      }
+
+      return orderItem;
+    });
+
+    const cartFingerprint = computeCartFingerprint(cartItems);
+    const intentHash = computeCheckoutIntentHash({
+      shippingAddress,
+      paymentMethod: formData.paymentMethod,
+      bankTransferProof: effectiveProof,
+      orderItems,
+    });
+
+    const canReuseAttempt =
+      activeAttempt &&
+      activeAttempt.userId === String(user._id) &&
+      (
+        activeAttempt.state === 'uncertain' ||
+        activeAttempt.state === 'in_flight' ||
+        (activeAttempt.state === 'draft' && activeAttempt.intentHash === intentHash)
+      );
+
+    const attemptKey = canReuseAttempt ? activeAttempt.key : generateIdempotencyKey();
+
+    if (typeof window !== 'undefined') {
+      const inFlightAttempt = saveCheckoutAttempt(window.sessionStorage, {
+        version: 1,
+        userId: String(user._id),
+        key: attemptKey,
+        cartFingerprint,
+        intentHash,
+        proofId: effectiveProof,
+        paymentMethod: formData.paymentMethod,
+        state: 'in_flight',
+        updatedAt: Date.now(),
+      });
+      setActiveAttempt(inFlightAttempt);
+    }
+
     try {
       const config = {
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${user.token}`,
+          'Idempotency-Key': attemptKey,
         },
       };
-
-      const shippingAddress = {
-        fullName: formData.fullName,
-        email: formData.email,
-        address: formData.address,
-        city: formData.city,
-        postalCode: formData.postalCode,
-        phone: formData.phone
-      };
-
-      const orderItems = cartItems.map(item => {
-        const orderItem = {
-          product: item.product._id,
-          quantity: item.quantity
-        };
-        
-        // Send only the selected attributes; the server determines price and stock.
-        if (item.product?.hasVariations && item.selectedVariation) {
-          orderItem.selectedVariation = {
-            attributes: item.selectedVariation.attributes
-          };
-        }
-        
-        return orderItem;
-      });
 
       const orderData = {
         shippingAddress,
         paymentMethod: formData.paymentMethod,
-        bankTransferProof: proofUrl || bankTransferProofUrl,
+        bankTransferProof: effectiveProof,
         orderItems,
         marketingPreference: metaPixel.checkoutPreference(),
       };
@@ -226,20 +408,83 @@ const Checkout = () => {
       );
 
       analytics.purchase(data, status);
+      if (typeof window !== 'undefined') clearCheckoutAttempt(window.sessionStorage);
+      setActiveAttempt(null);
+      setAttemptNotice('');
+      setBankTransferProofUrl(null);
       await clearCart();
-      toast.success('Order placed successfully!');
+      toast.success(
+        status === 200
+          ? 'Your order was already confirmed! Redirecting to order details.'
+          : 'Order placed successfully!'
+      );
       navigate(`/order/${data._id}`);
+      return true;
     } catch (error) {
-      toast.error(error.response?.data?.message || 'Failed to place order');
+      const responseStatus = error.response?.status;
+      const message = error.response?.data?.message || 'Failed to place order';
+
+      if (responseStatus === 400) {
+        if (typeof window !== 'undefined') clearCheckoutAttempt(window.sessionStorage);
+        setActiveAttempt(null);
+        setAttemptNotice('');
+        if (/receipt/i.test(message)) {
+          setBankTransferProofUrl(null);
+        }
+      } else {
+        if (typeof window !== 'undefined') {
+          const uncertainAttempt = saveCheckoutAttempt(window.sessionStorage, {
+            version: 1,
+            userId: String(user._id),
+            key: attemptKey,
+            cartFingerprint,
+            intentHash,
+            proofId: effectiveProof,
+            paymentMethod: formData.paymentMethod,
+            state: 'uncertain',
+            updatedAt: Date.now(),
+          });
+          setActiveAttempt(uncertainAttempt);
+        }
+        setAttemptNotice(
+          responseStatus === 409
+            ? message
+            : 'The server did not confirm your order before the connection was interrupted. Click Place Order again with the same details to safely recover or retry without creating a duplicate.'
+        );
+      }
+
+      toast.error(message);
+      return false;
     }
   };
 
   // Handle bank transfer modal submission
-  const handleBankTransferSubmit = (fileUrl) => {
+  const handleBankTransferSubmit = async (fileUrl) => {
     setBankTransferProofUrl(fileUrl);
-    setShowBankTransferModal(false);
+    if (typeof window !== 'undefined' && user?._id) {
+      const currentFingerprint = computeCartFingerprint(cartItems);
+      const savedProofAttempt = saveCheckoutAttempt(window.sessionStorage, {
+        version: 1,
+        userId: String(user._id),
+        key:
+          activeAttempt?.userId === String(user._id) && activeAttempt?.key
+            ? activeAttempt.key
+            : generateIdempotencyKey(),
+        cartFingerprint: currentFingerprint,
+        intentHash: activeAttempt?.intentHash || '',
+        proofId: fileUrl,
+        paymentMethod: 'bank_transfer',
+        state: activeAttempt?.state === 'uncertain' ? 'uncertain' : 'draft',
+        updatedAt: Date.now(),
+      });
+      if (savedProofAttempt) setActiveAttempt(savedProofAttempt);
+    }
     toast.info('Bank transfer proof attached. Proceeding to place order.');
-    placeOrder(fileUrl);
+    try {
+      await submitOrderWithLock(fileUrl);
+    } finally {
+      setShowBankTransferModal(false);
+    }
   };
 
   // Image URL helper
@@ -440,6 +685,152 @@ const Checkout = () => {
                       })}
                     </div>
                   </div>
+                  {attemptNotice && (
+                    <div
+                      role="status"
+                      style={{
+                        marginTop: '12px',
+                        padding: '12px 14px',
+                        borderRadius: '8px',
+                        backgroundColor: '#fef3c7',
+                        border: '1px solid #f59e0b',
+                        color: '#78350f',
+                        fontSize: '0.875rem',
+                        lineHeight: 1.5,
+                      }}
+                    >
+                      <p style={{ margin: 0 }}>{attemptNotice}</p>
+                      <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', marginTop: '8px' }}>
+                        {activeAttempt?.key && (
+                          <button
+                            type="button"
+                            onClick={() => checkAttemptStatus(activeAttempt.key)}
+                            disabled={isLoading || checkingAttempt}
+                            style={{
+                              background: 'none',
+                              border: 'none',
+                              padding: 0,
+                              color: '#92400e',
+                              fontWeight: 600,
+                              textDecoration: 'underline',
+                              cursor: isLoading || checkingAttempt ? 'not-allowed' : 'pointer',
+                            }}
+                          >
+                            {checkingAttempt ? 'Checking Status...' : 'Check Status Now'}
+                          </button>
+                        )}
+                        <Link to="/my-orders" style={{ color: '#92400e', fontWeight: 600, textDecoration: 'underline' }}>
+                          Check My Orders
+                        </Link>
+                        {!showResetConfirm && (
+                          <button
+                            type="button"
+                            onClick={handleResetAttempt}
+                            disabled={isLoading || checkingAttempt}
+                            style={{
+                              background: 'none',
+                              border: 'none',
+                              padding: 0,
+                              color: '#92400e',
+                              fontWeight: 600,
+                              textDecoration: 'underline',
+                              cursor: isLoading || checkingAttempt ? 'not-allowed' : 'pointer',
+                            }}
+                          >
+                            Start a new checkout attempt
+                          </button>
+                        )}
+                      </div>
+                      {showResetConfirm && (
+                        <div
+                          role="alertdialog"
+                          aria-label="Confirm starting a new checkout attempt"
+                          style={{
+                            marginTop: '10px',
+                            padding: '10px 12px',
+                            borderRadius: '6px',
+                            backgroundColor: '#fffbeb',
+                            border: '1px solid #d97706',
+                          }}
+                        >
+                          <p style={{ margin: '0 0 8px', fontWeight: 600 }}>
+                            Are you sure? An unresolved order may already exist. Check My Orders or run Check Status Now first so you do not place a duplicate order.
+                          </p>
+                          <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+                            <button
+                              type="button"
+                              onClick={confirmResetAttempt}
+                              disabled={isLoading || checkingAttempt}
+                              style={{
+                                backgroundColor: '#b45309',
+                                color: '#ffffff',
+                                border: 'none',
+                                borderRadius: '4px',
+                                padding: '6px 10px',
+                                fontSize: '0.8rem',
+                                fontWeight: 600,
+                                cursor: isLoading || checkingAttempt ? 'not-allowed' : 'pointer',
+                              }}
+                            >
+                              {checkingAttempt ? 'Verifying...' : 'Yes, discard and start new attempt'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setShowResetConfirm(false)}
+                              disabled={isLoading || checkingAttempt}
+                              style={{
+                                backgroundColor: '#ffffff',
+                                color: '#78350f',
+                                border: '1px solid #d97706',
+                                borderRadius: '4px',
+                                padding: '6px 10px',
+                                fontSize: '0.8rem',
+                                fontWeight: 600,
+                                cursor: isLoading || checkingAttempt ? 'not-allowed' : 'pointer',
+                              }}
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                  {formData.paymentMethod === 'bank_transfer' && bankTransferProofUrl && (
+                    <div
+                      style={{
+                        marginTop: '10px',
+                        padding: '10px 12px',
+                        borderRadius: '8px',
+                        backgroundColor: '#ecfdf5',
+                        border: '1px solid #10b981',
+                        color: '#065f46',
+                        fontSize: '0.85rem',
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        gap: '10px',
+                      }}
+                    >
+                      <span>Bank transfer receipt already attached.</span>
+                      <button
+                        type="button"
+                        onClick={() => setBankTransferProofUrl(null)}
+                        disabled={isLoading}
+                        style={{
+                          background: 'none',
+                          border: 'none',
+                          padding: 0,
+                          color: '#065f46',
+                          fontWeight: 600,
+                          textDecoration: 'underline',
+                          cursor: isLoading ? 'not-allowed' : 'pointer',
+                        }}
+                      >
+                        Upload different receipt
+                      </button>
+                    </div>
+                  )}
                   <div className="place-order-button-container">
                       <button
                         type="submit"
@@ -535,6 +926,7 @@ const Checkout = () => {
         <BankTransferModal
           onClose={() => setShowBankTransferModal(false)}
           onSubmit={handleBankTransferSubmit}
+          isSubmitting={isLoading}
         />
       )}
     </div>

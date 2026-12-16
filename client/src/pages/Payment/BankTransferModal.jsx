@@ -1,23 +1,47 @@
-import React, { useState } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { toast } from 'react-toastify';
 import { useUser } from '../../context/UserContext';
+import axios from '../../utils/api.js';
 import './BankTransferModal.css';
 
 const API_BASE_URL = process.env.REACT_APP_API_BASE_URL;
 
-const BankTransferModal = ({ onClose, onSubmit }) => {
+const BankTransferModal = ({ onClose, onSubmit, isSubmitting = false }) => {
   const [selectedFile, setSelectedFile] = useState(null);
   const [previewUrl, setPreviewUrl] = useState(null);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState('');
   const { user } = useUser();
+  const uploadingRef = useRef(false);
+  const fileInputRef = useRef(null);
+  const previewUrlRef = useRef(null);
+
+  const busy = uploading || isSubmitting;
+
+  const updatePreviewUrl = (nextUrl) => {
+    if (previewUrlRef.current) {
+      URL.revokeObjectURL(previewUrlRef.current);
+    }
+    previewUrlRef.current = nextUrl;
+    setPreviewUrl(nextUrl);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (previewUrlRef.current) {
+        URL.revokeObjectURL(previewUrlRef.current);
+        previewUrlRef.current = null;
+      }
+    };
+  }, []);
 
   const handleFileChange = (e) => {
+    if (busy) return;
     const file = e.target.files[0];
     if (file) {
       if (file.size > 5 * 1024 * 1024) {
         setSelectedFile(null);
-        setPreviewUrl(null);
+        updatePreviewUrl(null);
         setError('File size too large. Maximum size is 5MB.');
         toast.error('File size too large. Maximum size is 5MB.');
         return;
@@ -25,34 +49,37 @@ const BankTransferModal = ({ onClose, onSubmit }) => {
 
       if (file.type === 'application/pdf' || file.type.startsWith('image/')) {
         setSelectedFile(file);
-        setPreviewUrl(URL.createObjectURL(file));
+        updatePreviewUrl(URL.createObjectURL(file));
         setError('');
       } else {
         setSelectedFile(null);
-        setPreviewUrl(null);
+        updatePreviewUrl(null);
         setError('Please upload a PDF or an image file (JPG, PNG, GIF).');
         toast.error('Please upload a PDF or an image file (JPG, PNG, GIF).');
       }
     } else {
       setSelectedFile(null);
-      setPreviewUrl(null);
+      updatePreviewUrl(null);
       setError('');
     }
   };
 
   const handleSubmit = async () => {
+    if (uploadingRef.current || busy) return;
+
     if (!selectedFile) {
       setError('Please attach your bank transfer proof (PDF or Image).');
       toast.error('Please attach your bank transfer proof (PDF or Image).');
       return;
     }
 
-    if (!user || !user.token) {
+    if (!user) {
       setError('Please log in to upload files.');
       toast.error('Please log in to upload files.');
       return;
     }
 
+    uploadingRef.current = true;
     setUploading(true);
     setError('');
 
@@ -60,29 +87,23 @@ const BankTransferModal = ({ onClose, onSubmit }) => {
       const formData = new FormData();
       formData.append('proof', selectedFile);
 
-      const response = await fetch(`${API_BASE_URL}/api/upload/bank-transfer-proof`, {
-          credentials: 'include',
-        method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${user.token}`,
-        },
-        body: formData,
-      });
+      const { data } = await axios.post(
+        `${API_BASE_URL}/api/upload/bank-transfer-proof`,
+        formData
+      );
 
-      if (!response.ok) {
-        const errorData = await response.json();
-        throw new Error(errorData.message || 'Upload failed');
-      }
-
-      const data = await response.json();
-      
+      const proofId = data?.proofId || data?.fileUrl;
       toast.success('File uploaded successfully! Proceeding with order placement.');
-      onSubmit(data.fileUrl);
-      onClose();
+      await onSubmit(proofId);
     } catch (uploadError) {
-      setError(uploadError.message || 'Failed to upload file. Please try again.');
-      toast.error(uploadError.message || 'Failed to upload file. Please try again.');
+      const message =
+        uploadError?.response?.data?.message ||
+        uploadError?.message ||
+        'Failed to upload file. Please try again.';
+      setError(message);
+      toast.error(message);
     } finally {
+      uploadingRef.current = false;
       setUploading(false);
     }
   };
@@ -107,10 +128,12 @@ const BankTransferModal = ({ onClose, onSubmit }) => {
     Attach Transfer Proof (PDF or Image - Max 5MB)
   </label>
   <input
+    ref={fileInputRef}
     type="file"
     id="transferProof"
     accept="image/*, application/pdf"
     onChange={handleFileChange}
+    disabled={busy}
     className="file-input"
   />
 
@@ -122,12 +145,14 @@ const BankTransferModal = ({ onClose, onSubmit }) => {
       <button
         type="button"
         className="remove-file-button"
+        disabled={busy}
         onClick={() => {
           setSelectedFile(null);
-          setPreviewUrl(null);
+          updatePreviewUrl(null);
           setError('');
-          // Also clear the input value to allow re-uploading the same file if needed
-          document.getElementById('transferProof').value = '';
+          if (fileInputRef.current) {
+            fileInputRef.current.value = '';
+          }
         }}
       >
         Remove
@@ -154,17 +179,20 @@ const BankTransferModal = ({ onClose, onSubmit }) => {
 
         <div className="modal-actions">
           <button
+            type="button"
             onClick={onClose}
+            disabled={busy}
             className="modal-button cancel-button"
           >
             Cancel
           </button>
           <button
+            type="button"
             onClick={handleSubmit}
-            disabled={!selectedFile || uploading}
+            disabled={!selectedFile || busy}
             className="modal-button confirm-button"
           >
-            {uploading ? 'Uploading...' : 'Confirm Transfer'}
+            {isSubmitting ? 'Placing Order...' : uploading ? 'Uploading...' : 'Confirm Transfer'}
           </button>
         </div>
       </div>

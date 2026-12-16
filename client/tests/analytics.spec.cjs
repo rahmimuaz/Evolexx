@@ -367,8 +367,6 @@ test('Meta Pixel stays off before marketing opt-in, initializes once on consent,
  expect(metaTracked(bankState,'Purchase')).toHaveLength(0);
  bankState.failOrder=false;
  await bankPage.getByRole('button',{name:'Place Order',exact:true}).click();
- await bankPage.locator('#transferProof').setInputFiles({name:'receipt.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-1.4 local fixture')});
- await bankPage.getByRole('button',{name:'Confirm Transfer'}).click();
  await expect.poll(()=>metaTracked(bankState,'Purchase').length).toBe(1);
  expect(metaTracked(bankState,'Purchase')[0][3]).toEqual({eventID:'purchase_6975ca688bfcea629f5f52f5'});
  await bankCtx.close();

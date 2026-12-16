@@ -2,6 +2,7 @@ import React, { createContext, useState, useContext, useEffect, useRef } from 'r
 import axios from '../utils/api.js';
 import { toast } from 'react-toastify';
 import { metaPixel } from '../analytics';
+import { clearCheckoutAttempt, clearMismatchedCheckoutAttempt } from '../utils/checkoutAttempt';
 
 const UserContext = createContext();
 export const useUser = () => useContext(UserContext);
@@ -29,6 +30,7 @@ function applyAccountMarketingConsent(userData) {
 
 export const UserProvider = ({ children }) => {
   const sessionRevision = useRef(0);
+  const hadAuthenticatedUserRef = useRef(false);
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
 
@@ -38,11 +40,15 @@ export const UserProvider = ({ children }) => {
     axios.get(`${API_BASE_URL}/api/users/me`)
       .then(({ data }) => {
         if (revision === sessionRevision.current) {
+          hadAuthenticatedUserRef.current = true;
+          if (typeof window !== 'undefined' && data?._id) {
+            clearMismatchedCheckoutAttempt(window.sessionStorage, data._id);
+          }
           applyAccountMarketingConsent(data);
           setUser(data);
         }
       })
-      .catch(() => { if (revision === sessionRevision.current) setUser(null); })
+      .catch(() => { if (revision === sessionRevision.current) { hadAuthenticatedUserRef.current = false; setUser(null); } })
       .finally(() => setLoading(false));
   }, []);
 
@@ -53,7 +59,8 @@ export const UserProvider = ({ children }) => {
       (error) => {
         // 401 = session expired, invalid token, or not authorized
         if (error.response?.status === 401 && !error.config?.url?.endsWith('/api/users/me')) {
-          const hadUser = !!localStorage.getItem('userInfo');
+          const hadUser = hadAuthenticatedUserRef.current;
+          hadAuthenticatedUserRef.current = false;
           // Clear user data
           localStorage.removeItem('userInfo');
           setUser(null);
@@ -82,6 +89,10 @@ export const UserProvider = ({ children }) => {
       if (data.requiresVerification) return data;
       localStorage.setItem('userInfo', JSON.stringify(data));
       sessionRevision.current += 1;
+      hadAuthenticatedUserRef.current = true;
+      if (typeof window !== 'undefined' && data?._id) {
+        clearMismatchedCheckoutAttempt(window.sessionStorage, data._id);
+      }
       applyAccountMarketingConsent(data);
       setUser(data);
       toast.success('Login successful!');
@@ -102,6 +113,10 @@ export const UserProvider = ({ children }) => {
       if (data.requiresVerification) return data;
       localStorage.setItem('userInfo', JSON.stringify(data));
       sessionRevision.current += 1;
+      hadAuthenticatedUserRef.current = true;
+      if (typeof window !== 'undefined' && data?._id) {
+        clearMismatchedCheckoutAttempt(window.sessionStorage, data._id);
+      }
       applyAccountMarketingConsent(data);
       setUser(data);
       toast.success('Registration successful!');
@@ -116,7 +131,9 @@ export const UserProvider = ({ children }) => {
     try { await axios.post(`${API_BASE_URL}/api/users/logout`); }
     catch { toast.error('Could not log out. Please try again.'); return false; }
     localStorage.removeItem('userInfo');
+    if (typeof window !== 'undefined') clearCheckoutAttempt(window.sessionStorage);
     sessionRevision.current += 1;
+    hadAuthenticatedUserRef.current = false;
     setUser(null);
     if (!silent) {
     toast.success('Logged out successfully');
@@ -131,6 +148,11 @@ export const UserProvider = ({ children }) => {
   const setUserState = (userData) => {
     localStorage.setItem('userInfo', JSON.stringify(userData));
     sessionRevision.current += 1;
+    hadAuthenticatedUserRef.current = Boolean(userData);
+    if (typeof window !== 'undefined') {
+      if (userData?._id) clearMismatchedCheckoutAttempt(window.sessionStorage, userData._id);
+      else clearCheckoutAttempt(window.sessionStorage);
+    }
     applyAccountMarketingConsent(userData);
     setUser(userData);
   };

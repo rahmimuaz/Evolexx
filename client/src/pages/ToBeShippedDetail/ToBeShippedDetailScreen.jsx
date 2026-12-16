@@ -27,28 +27,9 @@ const ToBeShippedDetailScreen = () => {
 
   useEffect(() => {
     const fetchToBeShippedOrder = async () => {
-      const token = user?.token;
-
-      if (!token) {
-        setLoading(false);
-        toast.error('Authentication token not found. Please log in.');
-        navigate('/login');
-        return;
-      }
-
       try {
         setLoading(true);
-        const config = {
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${token}`,
-          },
-        };
-        // Ensure your backend `tobeshippedRoutes.js` route for fetching a single order
-        // populates the `orderItems.product` field if you need detailed product info
-        // beyond what's stored directly in the ToBeShipped orderItems array (e.g., product description).
-        // For image and name, which are copied, direct access from order.orderItems is fine.
-        const { data } = await axios.get(`${API_BASE_URL}/api/tobeshipped/order/${id}`, config);
+        const { data } = await axios.get(`${API_BASE_URL}/api/tobeshipped/order/${id}`);
         setOrder(data);
         setLoading(false);
       } catch (err) {
@@ -56,9 +37,7 @@ const ToBeShippedDetailScreen = () => {
         toast.error(errorMessage);
         setError(errorMessage);
         setLoading(false);
-        // It's often better to redirect to a list or home, not necessarily login again if session exists
-        // You might want a specific 'Not Found' page or just go back to the list of shipments.
-        navigate('/ToBeShippedList'); // Redirect to ToBeShippedList on fetch error
+        navigate('/my-orders');
       }
     };
 
@@ -94,8 +73,8 @@ const ToBeShippedDetailScreen = () => {
         <div className="order-details-max-width-wrapper">
           <div className="not-found-center-text">
             <h2 className="not-found-title">{error}</h2>
-            <button onClick={() => navigate('/ToBeShippedList')} className="btn btn-primary mt-4">
-              Back to Shipments
+            <button onClick={() => navigate('/my-orders')} className="btn btn-primary mt-4">
+              Back to My Orders
             </button>
           </div>
         </div>
@@ -109,8 +88,8 @@ const ToBeShippedDetailScreen = () => {
         <div className="order-details-max-width-wrapper">
           <div className="not-found-center-text">
             <h2 className="not-found-title">Shipment details not found.</h2>
-            <button onClick={() => navigate('/ToBeShippedList')} className="btn btn-primary mt-4">
-              Back to Shipments
+            <button onClick={() => navigate('/my-orders')} className="btn btn-primary mt-4">
+              Back to My Orders
             </button>
           </div>
         </div>
@@ -148,8 +127,8 @@ const ToBeShippedDetailScreen = () => {
               Placed on {new Date(order.createdAt).toLocaleDateString()}
             </p>
             <div className="back-home-button-wrapper">
-              <button className="back-home-btn" onClick={() => navigate('/ToBeShippedList')}>
-                Back to To Be Shipped List
+              <button className="back-home-btn" onClick={() => navigate('/my-orders')}>
+                Back to My Orders
               </button>
             </div>
           </div>
