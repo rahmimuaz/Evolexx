@@ -1,10 +1,19 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useCallback } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { toast } from 'react-toastify';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faBox } from '@fortawesome/free-solid-svg-icons';
+import {
+  VerifyPaymentModal,
+  DeclineOrCancelModal,
+  formatDateTime,
+  getSafeReceiptUrl,
+  isOrderPaid,
+  getPaymentMethodLabel,
+  getPaymentStatusMeta,
+} from './FulfillmentModals';
 
 const getImageUrl = (imagePath) => {
   const baseUrl = process.env.REACT_APP_API_BASE_URL;
@@ -16,49 +25,55 @@ const getImageUrl = (imagePath) => {
 };
 
 const ToBeShippedList = () => {
-  const { token } = useAuth();
+  const { token, fulfillmentCapabilities } = useAuth();
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [actionError, setActionError] = useState('');
   const [expandedOrders, setExpandedOrders] = useState({});
+  const [submittingId, setSubmittingId] = useState(null);
+  const [verifyModalOrder, setVerifyModalOrder] = useState(null);
+  const [cancelModalOrder, setCancelModalOrder] = useState(null);
 
   const API_BASE_URL = process.env.REACT_APP_API_BASE_URL || '';
+  const requireBankVerification = Boolean(fulfillmentCapabilities?.requireVerifiedBankTransferPayment);
+  const extendedEnabled = Boolean(fulfillmentCapabilities?.extendedFulfillmentEnabled);
+
+  const fetchToBeShipped = useCallback(async () => {
+    if (!token) {
+      setError('Not authenticated. Please log in.');
+      setLoading(false);
+      return;
+    }
+
+    setLoading(true);
+    setError('');
+
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/tobeshipped/list?status=accepted`, {
+        credentials: 'include',
+        headers: {
+          'Authorization': `Bearer ${token}`,
+        },
+      });
+
+      if (!response.ok) {
+        const errorData = await response.json().catch(() => ({}));
+        throw new Error(errorData.message || 'Failed to fetch to-be-shipped orders.');
+      }
+
+      const data = await response.json();
+      setOrders(data);
+    } catch (err) {
+      setError(err.message || 'Error fetching to-be-shipped orders. Please try again.');
+    } finally {
+      setLoading(false);
+    }
+  }, [token, API_BASE_URL]);
 
   useEffect(() => {
-    const fetchToBeShipped = async () => {
-      if (!token) {
-        setError('Not authenticated. Please log in.');
-        setLoading(false);
-        return;
-      }
-
-      setLoading(true);
-      setError('');
-
-      try {
-        const response = await fetch(`${API_BASE_URL}/api/tobeshipped/list?status=accepted`, {
-          credentials: 'include',
-          headers: {
-            'Authorization': `Bearer ${token}`,
-          },
-        });
-
-        if (!response.ok) {
-          const errorData = await response.json();
-          throw new Error(errorData.message || 'Failed to fetch to-be-shipped orders.');
-        }
-
-        const data = await response.json();
-        setOrders(data);
-      } catch (err) {
-        setError(err.message || 'Error fetching to-be-shipped orders. Please try again.');
-      } finally {
-        setLoading(false);
-      }
-    };
-
     fetchToBeShipped();
-  }, [token, API_BASE_URL]);
+  }, [fetchToBeShipped]);
 
   const downloadPdf = (order) => {
     try {
@@ -262,11 +277,19 @@ const ToBeShippedList = () => {
     return badges[status] || 'badge badge-gray';
   };
 
-  const handleMarkShipped = async (orderId) => {
-    if (!token) return;
+  const handleMarkShipped = async (order) => {
+    if (!token || submittingId) return;
+    if (requireBankVerification && order.paymentMethod === 'bank_transfer' && !isOrderPaid(order)) {
+      const msg = 'Unverified bank transfer orders cannot be dispatched.';
+      setActionError(msg);
+      toast.error(msg);
+      return;
+    }
+    setSubmittingId(order._id);
+    setActionError('');
     try {
-      const response = await fetch(`${API_BASE_URL}/api/tobeshipped/${orderId}/status`, {
-          credentials: 'include',
+      const response = await fetch(`${API_BASE_URL}/api/tobeshipped/${order._id}/status`, {
+        credentials: 'include',
         method: 'PATCH',
         headers: {
           'Content-Type': 'application/json',
@@ -274,14 +297,83 @@ const ToBeShippedList = () => {
         },
         body: JSON.stringify({ status: 'shipped' }),
       });
+      const data = await response.json().catch(() => ({}));
       if (!response.ok) {
-        const err = await response.json();
-        throw new Error(err.message || 'Failed to update status.');
+        if (response.status === 409) await fetchToBeShipped();
+        throw new Error(data.message || 'Failed to update status.');
       }
-      setOrders(prev => prev.filter(o => o._id !== orderId));
+      setOrders(prev => prev.filter(o => o._id !== order._id));
       toast.success('Order marked as shipped and moved to Transit.');
     } catch (err) {
+      setActionError(err.message || 'Failed to mark as shipped.');
       toast.error(err.message || 'Failed to mark as shipped.');
+    } finally {
+      setSubmittingId(null);
+    }
+  };
+
+  const handleVerifyPayment = async ({ paymentStatus, paymentReference, paymentNotes }) => {
+    if (!token || !verifyModalOrder || submittingId) return;
+    const orderId = verifyModalOrder._id;
+    setSubmittingId(orderId);
+    setActionError('');
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/tobeshipped/${orderId}/payment`, {
+        credentials: 'include',
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`,
+        },
+        body: JSON.stringify({ paymentStatus, paymentReference, paymentNotes }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        if (response.status === 409) await fetchToBeShipped();
+        throw new Error(data.message || 'Failed to verify payment.');
+      }
+      setOrders(prev => prev.map(o => (o._id === orderId ? data : o)));
+      setVerifyModalOrder(null);
+      toast.success(paymentStatus === 'completed' ? 'Bank transfer verified.' : 'Bank transfer marked failed.');
+    } catch (err) {
+      setActionError(err.message || 'Failed to verify payment.');
+      toast.error(err.message || 'Failed to verify payment.');
+    } finally {
+      setSubmittingId(null);
+    }
+  };
+
+  const handleCancelOrder = async ({ reason, notifyCustomer }) => {
+    if (!token || !cancelModalOrder || submittingId) return;
+    const orderId = cancelModalOrder._id;
+    setSubmittingId(orderId);
+    setActionError('');
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/tobeshipped/${orderId}/status`, {
+        credentials: 'include',
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`,
+        },
+        body: JSON.stringify({ status: 'cancelled', reason, notifyCustomer }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        if (response.status === 409) await fetchToBeShipped();
+        if (data?.manualReconciliationRequired) {
+          setOrders(prev => prev.map(o => (o._id === orderId ? { ...o, manualReconciliationRequired: true, manualReconciliationReason: data.message } : o)));
+        }
+        throw new Error(data.message || 'Failed to cancel shipment.');
+      }
+      setOrders(prev => prev.filter(o => o._id !== orderId));
+      setCancelModalOrder(null);
+      toast.success('Order cancelled pre-dispatch and reserved inventory restored.');
+    } catch (err) {
+      setActionError(err.message || 'Failed to cancel order.');
+      toast.error(err.message || 'Failed to cancel order.');
+    } finally {
+      setSubmittingId(null);
     }
   };
 
@@ -319,10 +411,20 @@ const ToBeShippedList = () => {
   return (
     <div>
       {/* Page Header */}
-      <div style={{ marginBottom: '1.5rem' }}>
-        <h1 className="page-title">Ready to ship</h1>
-        <p className="page-subtitle">{orders.length} orders ready for shipment</p>
+      <div style={{ marginBottom: '1.5rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem' }}>
+        <div>
+          <h1 className="page-title">Ready to ship</h1>
+          <p className="page-subtitle" style={{ marginBottom: 0 }}>{orders.length} orders ready for shipment</p>
+        </div>
+        <button onClick={fetchToBeShipped} className="admin-btn">Refresh</button>
       </div>
+
+      {actionError && (
+        <div className="alert alert-error" style={{ marginBottom: '1rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem' }}>
+          <span>{actionError}</span>
+          <button type="button" onClick={() => setActionError('')} className="admin-btn" style={{ padding: '0.2rem 0.5rem' }}>Dismiss</button>
+        </div>
+      )}
 
       {/* Orders Table */}
       {orders.length === 0 ? (
@@ -344,12 +446,18 @@ const ToBeShippedList = () => {
                 <th>Contact</th>
                 <th>Shipping Address</th>
                 <th style={{ width: '120px' }}>Status</th>
-                <th style={{ width: '140px' }}>Total Price</th>
-                <th style={{ width: '220px', textAlign: 'right' }}>Actions</th>
+                <th style={{ width: '160px' }}>Payment</th>
+                <th style={{ width: '130px' }}>Total Price</th>
+                <th style={{ width: '260px', textAlign: 'right' }}>Actions</th>
               </tr>
             </thead>
             <tbody>
-              {orders.map((order) => (
+              {orders.map((order) => {
+                const paid = isOrderPaid(order);
+                const dispatchBlocked = requireBankVerification && order.paymentMethod === 'bank_transfer' && !paid;
+                const payMeta = getPaymentStatusMeta(order);
+                const receiptUrl = getSafeReceiptUrl(API_BASE_URL, order.bankTransferProof);
+                return (
                 <React.Fragment key={order._id}>
                   <tr>
                     <td>
@@ -375,13 +483,54 @@ const ToBeShippedList = () => {
                       <span className={getStatusBadge(order.status)}>
                         {order.status || 'accepted'}
                       </span>
+                      {order.manualReconciliationRequired && (
+                        <div style={{ marginTop: '0.35rem' }}>
+                          <span className="badge badge-error" title={order.manualReconciliationReason || ''}>Manual Reconciliation</span>
+                        </div>
+                      )}
+                    </td>
+                    <td>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem', alignItems: 'flex-start' }}>
+                        <span style={{ fontSize: '0.75rem', fontWeight: 600, color: '#475569' }}>{getPaymentMethodLabel(order.paymentMethod)}</span>
+                        <span className={payMeta.className}>{payMeta.label}</span>
+                        {receiptUrl && (
+                          <a href={receiptUrl} target="_blank" rel="noopener noreferrer" style={{ fontSize: '0.75rem', color: '#2563eb' }}>Receipt ↗</a>
+                        )}
+                        {order.paidAt && <span style={{ fontSize: '0.7rem', color: '#64748b' }}>{formatDateTime(order.paidAt)}</span>}
+                      </div>
                     </td>
                     <td style={{ fontWeight: '600', color: '#0f172a', whiteSpace: 'nowrap' }}>
                       LKR {order.totalPrice?.toLocaleString() || 'N/A'}
                     </td>
                     <td>
-                      <div className="table-actions" style={{ justifyContent: 'flex-end', gap: '0.625rem' }}>
-                        <button onClick={() => handleMarkShipped(order._id)} className="admin-btn" title="Mark as Shipped (move to Transit)">Mark as Shipped</button>
+                      <div className="table-actions" style={{ justifyContent: 'flex-end', gap: '0.5rem', flexWrap: 'wrap' }}>
+                        {order.paymentMethod === 'bank_transfer' && !paid && (
+                          <button
+                            type="button"
+                            onClick={() => setVerifyModalOrder(order)}
+                            disabled={submittingId === order._id}
+                            className="admin-btn admin-btn-primary"
+                          >
+                            Verify Payment
+                          </button>
+                        )}
+                        <button
+                          onClick={() => handleMarkShipped(order)}
+                          disabled={submittingId === order._id || dispatchBlocked}
+                          className="admin-btn"
+                          title={dispatchBlocked ? 'Verify bank transfer payment before dispatch' : 'Mark as Shipped (move to Transit)'}
+                        >
+                          Mark as Shipped
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setCancelModalOrder(order)}
+                          disabled={submittingId === order._id || !extendedEnabled}
+                          className="admin-btn admin-btn-delete"
+                          title={extendedEnabled ? 'Cancel accepted order before dispatch' : 'Disabled until FULFILLMENT_EXTENDED_ACTIONS_ENABLED=true on backend'}
+                        >
+                          Cancel Order
+                        </button>
                         <button onClick={() => toggleExpand(order._id)} className="admin-btn" title={expandedOrders[order._id] ? 'Hide Items' : 'View Items'}>{expandedOrders[order._id] ? 'Hide' : 'View'}</button>
                         <button onClick={() => downloadPdf(order)} className="admin-btn" title="Download Shipping Label">PDF</button>
                       </div>
@@ -390,7 +539,12 @@ const ToBeShippedList = () => {
 
                   {expandedOrders[order._id] && order.orderItems && order.orderItems.length > 0 && (
                     <tr>
-                      <td colSpan="7" style={{ backgroundColor: '#f8fafc', padding: '1.5rem' }}>
+                      <td colSpan="8" style={{ backgroundColor: '#f8fafc', padding: '1.5rem' }}>
+                        {order.manualReconciliationRequired && (
+                          <div className="alert alert-error" style={{ marginBottom: '1rem' }}>
+                            <strong>Manual reconciliation required:</strong> {order.manualReconciliationReason}
+                          </div>
+                        )}
                         <h4 style={{ fontWeight: 600, marginBottom: '1rem', color: '#0f172a', fontSize: '0.9375rem' }}>
                           Products in this order:
                         </h4>
@@ -497,11 +651,33 @@ const ToBeShippedList = () => {
                     </tr>
                   )}
                 </React.Fragment>
-              ))}
+                );
+              })}
             </tbody>
           </table>
           </div>
         </div>
+      )}
+
+      {verifyModalOrder && (
+        <VerifyPaymentModal
+          order={verifyModalOrder}
+          mode="bank_transfer"
+          apiBaseUrl={API_BASE_URL}
+          submitting={submittingId === verifyModalOrder._id}
+          onClose={() => setVerifyModalOrder(null)}
+          onSubmit={handleVerifyPayment}
+        />
+      )}
+
+      {cancelModalOrder && (
+        <DeclineOrCancelModal
+          order={cancelModalOrder}
+          actionType="cancel"
+          submitting={submittingId === cancelModalOrder._id}
+          onClose={() => setCancelModalOrder(null)}
+          onSubmit={handleCancelOrder}
+        />
       )}
     </div>
   );

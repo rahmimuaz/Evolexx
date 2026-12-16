@@ -83,9 +83,22 @@ const AdminDashboard = () => {
   const onlineByMethod = online.byPaymentMethod || {};
   const localByMethod = analytics?.localSales?.byPaymentMethod || {};
   const returns = analytics?.returns || {};
+  const paymentDateSummary = analytics?.paymentDateSummary || null;
+  const historicalReconciliation = analytics?.historicalReconciliation || null;
   const dailySeries = Array.isArray(analytics?.dailySeries) ? analytics.dailySeries : [];
   const topProducts = Array.isArray(analytics?.topProducts) ? analytics.topProducts : [];
   const ga4 = analytics?.ga4 || null;
+
+  const activeOrderValue = summary.activeOrderValue ?? summary.placedRevenue ?? 0;
+  const placementNetCollected = summary.placementCohortNetCollected ?? summary.netCollectedRevenue ?? 0;
+  const outstandingRefundsAmount = summary.outstandingRefundsAmount ?? summary.refundsRequiredAmount ?? 0;
+  const hasReconciliationGaps = historicalReconciliation && (
+    (historicalReconciliation.paidOrdersMissingPaidAt || 0) > 0 ||
+    (historicalReconciliation.refundsMissingRefundedAt || 0) > 0 ||
+    (historicalReconciliation.shipmentsMissingPlacedAt || 0) > 0 ||
+    (historicalReconciliation.unpaidDeliveredOrders || 0) > 0 ||
+    (historicalReconciliation.overdueBankTransferOrders || 0) > 0
+  );
   const shoppingSteps = [
     { key: 'view_item', label: 'Product views', description: 'A product page was opened' },
     { key: 'add_to_cart', label: 'Added to cart', description: 'An item was added to a cart' },
@@ -155,21 +168,40 @@ const AdminDashboard = () => {
       <div className="stats-grid">
         <div className="stat-card">
           <div className="stat-card-header">
-            <div className="stat-card-title">Placed Order Value</div>
+            <div className="stat-card-title">Active Order Value</div>
             <div className="stat-card-icon"><FontAwesomeIcon icon={faMoneyBillWave} /></div>
           </div>
-          <div className="stat-card-value">{formatLkr(summary.placedRevenue)}</div>
-          <div className="stat-card-change">{formatNumber(summary.onlineOrders)} online orders</div>
+          <div className="stat-card-value">{formatLkr(activeOrderValue)}</div>
+          <div className="stat-card-change">
+            {summary.totalPlacedOrderValue !== undefined
+              ? `Total placed: ${formatLkr(summary.totalPlacedOrderValue)} (${formatNumber(summary.onlineOrders)} orders)`
+              : `${formatNumber(summary.onlineOrders)} online orders`}
+          </div>
         </div>
 
         <div className="stat-card">
           <div className="stat-card-header">
-            <div className="stat-card-title">Paid / Collected</div>
+            <div className="stat-card-title">Placement-Cohort Net Collected</div>
             <div className="stat-card-icon"><FontAwesomeIcon icon={faCheckCircle} /></div>
           </div>
-          <div className="stat-card-value">{formatLkr(summary.netCollectedRevenue)}</div>
-          <div className="stat-card-change positive">Online paid + POS − refunds</div>
+          <div className="stat-card-value">{formatLkr(placementNetCollected)}</div>
+          <div className="stat-card-change positive">
+            Paid ({formatLkr(summary.collectedRevenue ?? summary.paidRevenue)}) + POS − issued refunds
+          </div>
         </div>
+
+        {paymentDateSummary && (
+          <div className="stat-card">
+            <div className="stat-card-header">
+              <div className="stat-card-title">Recorded Period Cash Flow</div>
+              <div className="stat-card-icon"><FontAwesomeIcon icon={faCheckCircle} /></div>
+            </div>
+            <div className="stat-card-value">{formatLkr(paymentDateSummary.recordedPeriodNetCollected)}</div>
+            <div className="stat-card-change">
+              Paid in period: {formatLkr(paymentDateSummary.collectedOnlineRevenue)} − refunds {formatLkr(paymentDateSummary.recordedRefundsInWindow)}
+            </div>
+          </div>
+        )}
 
         <div className="stat-card" onClick={() => navigate('/admin/local-sales')} style={{ cursor: 'pointer' }}>
           <div className="stat-card-header">
@@ -189,15 +221,80 @@ const AdminDashboard = () => {
           <div className="stat-card-change">Delivered: {formatNumber(byStatus.delivered)} ({formatLkr(summary.deliveredRevenue)})</div>
         </div>
 
-        <div className="stat-card" onClick={() => navigate('/admin/returns')} style={{ cursor: 'pointer' }}>
+        <div className="stat-card" onClick={() => navigate('/admin/delivered?filter=unpaid')} style={{ cursor: 'pointer' }}>
           <div className="stat-card-header">
-            <div className="stat-card-title">Refunded</div>
+            <div className="stat-card-title">Uncollected Delivered COD</div>
+            <div className="stat-card-icon"><FontAwesomeIcon icon={faExclamationTriangle} /></div>
+          </div>
+          <div className="stat-card-value">{formatLkr(summary.uncollectedDeliveredRevenue)}</div>
+          <div className="stat-card-change negative">
+            {formatNumber(historicalReconciliation?.unpaidDeliveredOrders || 0)} delivered orders awaiting COD cash
+          </div>
+        </div>
+
+        <div className="stat-card" onClick={() => navigate('/admin/fulfillment-exceptions?tab=refunds')} style={{ cursor: 'pointer' }}>
+          <div className="stat-card-header">
+            <div className="stat-card-title">Outstanding Refunds Required</div>
             <div className="stat-card-icon"><FontAwesomeIcon icon={faUndo} /></div>
           </div>
-          <div className="stat-card-value">{formatLkr(returns.refundedAmount)}</div>
-          <div className="stat-card-change">{formatNumber(returns.pending)} pending returns</div>
+          <div className="stat-card-value">{formatLkr(outstandingRefundsAmount)}</div>
+          <div className="stat-card-change negative">
+            {formatNumber(summary.refundsRequiredCount)} not yet issued — requires verified refund
+          </div>
+        </div>
+
+        <div className="stat-card" onClick={() => navigate('/admin/returns')} style={{ cursor: 'pointer' }}>
+          <div className="stat-card-header">
+            <div className="stat-card-title">Issued Refunds</div>
+            <div className="stat-card-icon"><FontAwesomeIcon icon={faUndo} /></div>
+          </div>
+          <div className="stat-card-value">{formatLkr(summary.refundedAmount ?? returns.refundedAmount)}</div>
+          <div className="stat-card-change">{formatNumber(returns.pending)} pending customer returns</div>
         </div>
       </div>
+
+      {hasReconciliationGaps && (
+        <div className="admin-card" style={{ marginTop: '1rem', borderColor: '#fcd34d', background: '#fffbeb' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '0.75rem' }}>
+            <div>
+              <h2 className="admin-card-title" style={{ color: '#92400e', marginBottom: '0.35rem' }}>
+                Historical &amp; Operational Reconciliation Notices
+              </h2>
+              <div style={{ fontSize: '0.875rem', color: '#78350f', display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
+                {(historicalReconciliation.paidOrdersMissingPaidAt || 0) > 0 && (
+                  <span>
+                    • {formatNumber(historicalReconciliation.paidOrdersMissingPaidAt)} paid order(s) missing <code>paidAt</code> timestamp ({formatLkr(historicalReconciliation.paidOrdersMissingPaidAtAmount)} excluded from recorded payment-date totals).
+                  </span>
+                )}
+                {(historicalReconciliation.refundsMissingRefundedAt || 0) > 0 && (
+                  <span>
+                    • {formatNumber(historicalReconciliation.refundsMissingRefundedAt)} refunded return(s) missing explicit <code>refundedAt</code> ({formatLkr(historicalReconciliation.refundsMissingRefundedAtAmount)} matched via update date).
+                  </span>
+                )}
+                {(historicalReconciliation.unpaidDeliveredOrders || 0) > 0 && (
+                  <span>
+                    • {formatNumber(historicalReconciliation.unpaidDeliveredOrders)} delivered order(s) remain unpaid ({formatLkr(historicalReconciliation.unpaidDeliveredAmount)}) — confirm only when cash is received.
+                  </span>
+                )}
+                {(historicalReconciliation.overdueBankTransferOrders || 0) > 0 && (
+                  <span>
+                    • {formatNumber(historicalReconciliation.overdueBankTransferOrders)} overdue Bank Transfer receipt(s) flagged for manual review.
+                  </span>
+                )}
+                {(historicalReconciliation.shipmentsMissingPlacedAt || 0) > 0 && (
+                  <span>
+                    • {formatNumber(historicalReconciliation.shipmentsMissingPlacedAt)} historical shipment(s) missing original <code>placedAt</code> timestamp.
+                  </span>
+                )}
+              </div>
+            </div>
+            <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+              <button type="button" onClick={() => navigate('/admin/delivered?filter=unpaid')} className="admin-btn">Review Unpaid Delivered</button>
+              <button type="button" onClick={() => navigate('/admin/fulfillment-exceptions')} className="admin-btn admin-btn-primary">Open Exceptions Queue</button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Inventory & Customers Strip */}
       <div className="stats-grid" style={{ marginTop: '1rem' }}>
@@ -236,7 +333,9 @@ const AdminDashboard = () => {
           <div className="stat-card-value" style={{ fontSize: '1rem', lineHeight: 1.5 }}>
             Pending {formatNumber(byStatus.pending)} · Accepted {formatNumber(byStatus.accepted)} · Shipped {formatNumber(byStatus.shipped)} · Delivered {formatNumber(byStatus.delivered)}
           </div>
-          <div className="stat-card-change">Declined/Cancelled: {formatNumber(byStatus.declined)}</div>
+          <div className="stat-card-change">
+            Declined: {formatNumber(byStatus.declined)} · Cancelled: {formatNumber(byStatus.cancelled)} · Failed Delivery: {formatNumber(byStatus.failed_delivery)}
+          </div>
         </div>
       </div>
 

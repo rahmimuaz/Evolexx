@@ -1,20 +1,39 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { useAuth } from '../../context/AuthContext';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { toast } from 'react-toastify';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faShoppingCart } from '@fortawesome/free-solid-svg-icons';
+import {
+  VerifyPaymentModal,
+  DeclineOrCancelModal,
+  RecordRefundModal,
+  formatLkr,
+  formatDateTime,
+  getSafeReceiptUrl,
+  isOrderPaid,
+  getPaymentMethodLabel,
+  getPaymentStatusMeta,
+  getFulfillmentStatusMeta,
+} from './FulfillmentModals';
 
 const OrderList = () => {
-  const { token } = useAuth();
+  const { token, fulfillmentCapabilities } = useAuth();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [actionError, setActionError] = useState('');
+  const [submittingId, setSubmittingId] = useState(null);
 
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [orderToDelete, setOrderToDelete] = useState(null);
+  const [verifyModalOrder, setVerifyModalOrder] = useState(null);
+  const [declineModalOrder, setDeclineModalOrder] = useState(null);
+  const [refundModalOrder, setRefundModalOrder] = useState(null);
 
+  const [queueFilter, setQueueFilter] = useState(searchParams.get('queue') || 'all');
   const [filterStatus, setFilterStatus] = useState('all');
   const [filterPaymentStatus, setFilterPaymentStatus] = useState('all');
   const [filterPaymentMethod, setFilterPaymentMethod] = useState('all');
@@ -27,6 +46,8 @@ const OrderList = () => {
   const [showFilters, setShowFilters] = useState(false);
 
   const API_BASE_URL = process.env.REACT_APP_API_BASE_URL;
+  const requireBankVerification = Boolean(fulfillmentCapabilities?.requireVerifiedBankTransferPayment);
+  const extendedEnabled = Boolean(fulfillmentCapabilities?.extendedFulfillmentEnabled);
 
   useEffect(() => {
     const handler = setTimeout(() => {
@@ -75,48 +96,120 @@ const OrderList = () => {
   }, [fetchOrders]);
 
 
-  const handleStatusChange = async (orderId, newStatus) => {
-    if (!token) {
-      setError('Not authenticated.');
-      return;
-    }
+  const submitStatusChange = async (orderId, newStatus, extraBody = {}) => {
+    if (!token || submittingId) return;
+    setSubmittingId(orderId);
+    setActionError('');
     try {
       const response = await fetch(`${API_BASE_URL}/api/orders/${orderId}/status`, {
-          credentials: 'include',
+        credentials: 'include',
         method: 'PATCH',
         headers: {
           'Content-Type': 'application/json',
           'Authorization': `Bearer ${token}`,
         },
-        body: JSON.stringify({ status: newStatus }),
+        body: JSON.stringify({ status: newStatus, ...extraBody }),
       });
 
+      const data = await response.json().catch(() => ({}));
       if (!response.ok) {
-        const errorData = await response.json();
-        throw new Error(errorData.message || 'Failed to update order status.');
+        if (response.status === 409) await fetchOrders();
+        throw new Error(data.message || 'Failed to update order status.');
       }
 
       if (newStatus === 'accepted') {
         setOrders(prevOrders => prevOrders.filter(order => order._id !== orderId));
         toast.success('Order accepted! Redirecting to To Be Shipped List.');
         navigate('/ToBeShippedList');
-      } else if (newStatus === 'declined') {
-        setOrders(prevOrders =>
-          prevOrders.map(order =>
-            order._id === orderId ? { ...order, status: newStatus } : order
-          )
-        );
-        toast.success('Order declined successfully!');
       } else {
         setOrders(prevOrders =>
-          prevOrders.map(order =>
-            order._id === orderId ? { ...order, status: newStatus } : order
-          )
+          prevOrders.map(order => (order._id === orderId ? { ...order, ...data, status: newStatus } : order))
         );
-        toast.success('Order status updated successfully!');
+        setDeclineModalOrder(null);
+        toast.success(newStatus === 'declined' ? 'Order declined and reserved stock released.' : 'Order status updated successfully!');
       }
     } catch (err) {
-      setError(err.message || 'Error updating order status. Please try again.');
+      setActionError(err.message || 'Error updating order status. Please try again.');
+      toast.error(err.message || 'Failed to update order status.');
+    } finally {
+      setSubmittingId(null);
+    }
+  };
+
+  const handleStatusChange = (order, newStatus) => {
+    if (newStatus === order.status) return;
+    if (newStatus === 'declined') {
+      setDeclineModalOrder(order);
+      return;
+    }
+    if (requireBankVerification && newStatus === 'accepted' && order.paymentMethod === 'bank_transfer' && !isOrderPaid(order)) {
+      const msg = 'Verify Bank Transfer payment before accepting this order.';
+      setActionError(msg);
+      toast.error(msg);
+      return;
+    }
+    submitStatusChange(order._id, newStatus);
+  };
+
+  const handleVerifyPayment = async ({ paymentStatus, paymentReference, paymentNotes }) => {
+    if (!token || !verifyModalOrder || submittingId) return;
+    const orderId = verifyModalOrder._id;
+    setSubmittingId(orderId);
+    setActionError('');
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/orders/${orderId}/payment`, {
+        credentials: 'include',
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`,
+        },
+        body: JSON.stringify({ paymentStatus, paymentReference, paymentNotes }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        if (response.status === 409) await fetchOrders();
+        throw new Error(data.message || 'Failed to update payment verification.');
+      }
+      setOrders(prev => prev.map(o => (o._id === orderId ? data : o)));
+      setVerifyModalOrder(null);
+      toast.success(paymentStatus === 'completed' ? 'Bank transfer payment verified.' : 'Bank transfer marked failed.');
+    } catch (err) {
+      setActionError(err.message || 'Failed to verify payment.');
+      toast.error(err.message || 'Failed to verify payment.');
+    } finally {
+      setSubmittingId(null);
+    }
+  };
+
+  const handleRecordRefund = async ({ refundedAmount, refundReference, refundNotes }) => {
+    if (!token || !refundModalOrder || submittingId) return;
+    const orderId = refundModalOrder._id;
+    setSubmittingId(orderId);
+    setActionError('');
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/orders/${orderId}/refund`, {
+        credentials: 'include',
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`,
+        },
+        body: JSON.stringify({ refundedAmount, refundReference, refundNotes }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        if (response.status === 409) await fetchOrders();
+        throw new Error(data.message || 'Failed to record refund.');
+      }
+      setOrders(prev => prev.map(o => (o._id === orderId ? data : o)));
+      setRefundModalOrder(null);
+      toast.success('Verified refund recorded.');
+    } catch (err) {
+      setActionError(err.message || 'Failed to record refund.');
+      toast.error(err.message || 'Failed to record refund.');
+    } finally {
+      setSubmittingId(null);
     }
   };
 
@@ -200,6 +293,11 @@ const OrderList = () => {
   };
 
   const filteredOrders = orders.filter(order => {
+    const matchesQueue =
+      queueFilter === 'all' ||
+      (queueFilter === 'overdue' && Boolean(order.verificationOverdue)) ||
+      (queueFilter === 'refund_required' && Boolean(order.refundRequired && order.refundStatus !== 'issued')) ||
+      (queueFilter === 'reconciliation' && Boolean(order.manualReconciliationRequired));
     const matchesStatus = filterStatus === 'all' || order.status === filterStatus;
     const matchesPaymentStatus = filterPaymentStatus === 'all' || order.paymentStatus === filterPaymentStatus;
     const matchesPaymentMethod = filterPaymentMethod === 'all' || order.paymentMethod === filterPaymentMethod;
@@ -213,8 +311,12 @@ const OrderList = () => {
                           order.orderItems.some(item =>
                             item.product && item.product.name && item.product.name.toLowerCase().includes(debouncedSearchTerm.toLowerCase())
                           );
-    return matchesStatus && matchesPaymentStatus && matchesPaymentMethod && matchesSearch;
+    return matchesQueue && matchesStatus && matchesPaymentStatus && matchesPaymentMethod && matchesSearch;
   });
+
+  const overdueCount = orders.filter(o => o.verificationOverdue).length;
+  const refundRequiredCount = orders.filter(o => o.refundRequired && o.refundStatus !== 'issued').length;
+  const reconciliationCount = orders.filter(o => o.manualReconciliationRequired).length;
 
   const sortedFilteredOrders = sortOrders(filteredOrders);
 
@@ -246,12 +348,12 @@ const OrderList = () => {
     <div>
       {/* Page Header */}
       <div style={{ marginBottom: '1.5rem' }}>
-        <div className="flex-between" style={{ marginBottom: '1.5rem' }}>
+        <div className="flex-between" style={{ marginBottom: '1rem', flexWrap: 'wrap', gap: '0.75rem' }}>
           <div>
             <h1 className="page-title">Orders</h1>
-            <p className="page-subtitle">{orders.length} total orders</p>
+            <p className="page-subtitle" style={{ marginBottom: 0 }}>{orders.length} total orders</p>
           </div>
-          <div style={{ display: 'flex', gap: '0.75rem' }}>
+          <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
             <button
               onClick={() => setShowFilters(!showFilters)}
               className="admin-btn"
@@ -263,7 +365,33 @@ const OrderList = () => {
             </button>
           </div>
         </div>
+
+        <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+          {[
+            { id: 'all', label: `All (${orders.length})` },
+            { id: 'overdue', label: `Overdue Bank Review (${overdueCount})` },
+            { id: 'refund_required', label: `Outstanding Refunds (${refundRequiredCount})` },
+            { id: 'reconciliation', label: `Manual Reconciliation (${reconciliationCount})` },
+          ].map(chip => (
+            <button
+              key={chip.id}
+              type="button"
+              onClick={() => setQueueFilter(chip.id)}
+              className={`btn btn-sm ${queueFilter === chip.id ? 'btn-primary' : 'btn-secondary'}`}
+              style={{ fontSize: '0.8125rem' }}
+            >
+              {chip.label}
+            </button>
+          ))}
+        </div>
       </div>
+
+      {actionError && (
+        <div className="alert alert-error" style={{ marginBottom: '1rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem' }}>
+          <span>{actionError}</span>
+          <button type="button" onClick={() => setActionError('')} className="admin-btn" style={{ padding: '0.2rem 0.5rem' }}>Dismiss</button>
+        </div>
+      )}
 
       {/* Collapsible Filters */}
       {showFilters && (
@@ -403,31 +531,102 @@ const OrderList = () => {
                       ) : 'No items'}
                     </td>
                     <td>
-                      <select
-                        value={order.status}
-                        onChange={(e) => handleStatusChange(order._id, e.target.value)}
-                        className="form-select"
-                        style={{ 
-                          fontSize: '0.8125rem', 
-                          padding: '0.375rem 0.75rem',
-                          minWidth: '120px'
-                        }}
-                      >
-                        <option value="pending">Pending</option>
-                        <option value="accepted">Accept</option>
-                        <option value="declined">Decline</option>
-                      </select>
+                      {['pending', 'approved'].includes(order.status) ? (
+                        <>
+                          <select
+                            aria-label={`Status for order ${order.orderNumber}`}
+                            value={order.status}
+                            disabled={submittingId === order._id}
+                            onChange={(e) => handleStatusChange(order, e.target.value)}
+                            className="form-select"
+                            style={{
+                              fontSize: '0.8125rem',
+                              padding: '0.375rem 0.75rem',
+                              minWidth: '130px',
+                            }}
+                          >
+                            <option value="pending">Pending</option>
+                            {order.status === 'approved' && <option value="approved">Approved</option>}
+                            <option
+                              value="accepted"
+                              disabled={requireBankVerification && order.paymentMethod === 'bank_transfer' && !isOrderPaid(order)}
+                            >
+                              {requireBankVerification && order.paymentMethod === 'bank_transfer' && !isOrderPaid(order)
+                                ? 'Accept (Verify Payment First)'
+                                : 'Accept'}
+                            </option>
+                            <option value="declined">Decline</option>
+                          </select>
+                          {requireBankVerification && order.paymentMethod === 'bank_transfer' && !isOrderPaid(order) && (
+                            <div style={{ fontSize: '0.7rem', color: '#92400e', marginTop: '0.25rem' }}>
+                              Verify payment before accepting
+                            </div>
+                          )}
+                        </>
+                      ) : (
+                        <span className={getFulfillmentStatusMeta(order.status).className}>
+                          {getFulfillmentStatusMeta(order.status).label}
+                        </span>
+                      )}
+                      {order.verificationOverdue && (
+                        <div style={{ marginTop: '0.35rem' }}>
+                          <span className="badge badge-warning">Overdue Bank Review</span>
+                        </div>
+                      )}
+                      {order.manualReconciliationRequired && (
+                        <div style={{ marginTop: '0.35rem' }}>
+                          <span className="badge badge-error" title={order.manualReconciliationReason || ''}>Manual Reconciliation</span>
+                        </div>
+                      )}
                     </td>
                     <td>
-                      <span className={getPaymentStatusBadge(order.paymentStatus)}>
-                        {order.paymentStatus}
-                      </span>
+                      {(() => {
+                        const payMeta = getPaymentStatusMeta(order);
+                        return (
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem', alignItems: 'flex-start' }}>
+                            <span style={{ fontSize: '0.75rem', color: '#475569', fontWeight: 600 }}>
+                              {getPaymentMethodLabel(order.paymentMethod)}
+                            </span>
+                            <span className={payMeta.className}>{payMeta.label}</span>
+                            {order.refundRequired && (
+                              <span className={order.refundStatus === 'issued' ? 'badge badge-success' : 'badge badge-error'}>
+                                {order.refundStatus === 'issued' ? 'Refund Issued' : 'Refund Required'}
+                              </span>
+                            )}
+                          </div>
+                        );
+                      })()}
                     </td>
                     <td style={{ fontWeight: '600', color: '#0f172a', whiteSpace: 'nowrap' }}>
                       LKR {order.totalPrice.toLocaleString()}
                     </td>
                     <td>
-                      <div className="table-actions" style={{ justifyContent: 'flex-end', gap: '0.625rem' }}>
+                      <div className="table-actions" style={{ justifyContent: 'flex-end', gap: '0.5rem', flexWrap: 'wrap' }}>
+                        {order.paymentMethod === 'bank_transfer' &&
+                          !isOrderPaid(order) &&
+                          ['pending', 'approved'].includes(order.status) && (
+                            <button
+                              type="button"
+                              onClick={() => setVerifyModalOrder(order)}
+                              disabled={submittingId === order._id}
+                              className="admin-btn admin-btn-primary"
+                            >
+                              Verify Payment
+                            </button>
+                          )}
+                        {order.refundRequired &&
+                          order.refundStatus !== 'issued' &&
+                          ['declined', 'denied'].includes(order.status) && (
+                            <button
+                              type="button"
+                              onClick={() => setRefundModalOrder(order)}
+                              disabled={submittingId === order._id || !extendedEnabled}
+                              title={extendedEnabled ? 'Record verified refund' : 'Disabled until FULFILLMENT_EXTENDED_ACTIONS_ENABLED=true on backend'}
+                              className="admin-btn"
+                            >
+                              Record Refund
+                            </button>
+                          )}
                         <button
                           onClick={() => toggleExpand(order._id)}
                           className="admin-btn"
@@ -437,6 +636,7 @@ const OrderList = () => {
                         </button>
                         <button
                           onClick={() => handleDeleteOrder(order._id)}
+                          disabled={submittingId === order._id}
                           className="admin-btn admin-btn-delete"
                           title="Delete Order"
                         >
@@ -475,12 +675,28 @@ const OrderList = () => {
                             </div>
                           </div>
                           <div>
-                            <strong style={{ color: '#0f172a', fontSize: '0.875rem' }}>Payment Method:</strong>
+                            <strong style={{ color: '#0f172a', fontSize: '0.875rem' }}>Payment &amp; Audit Details:</strong>
                             <div style={{ color: '#64748b', fontSize: '0.875rem', marginTop: '0.25rem' }}>
-                              {order.bankTransferProof && /^[a-f0-9]{24}$/.test(order.bankTransferProof) && <a href={`${API_BASE_URL}/api/upload/admin/bank-transfer-proof/${order.bankTransferProof}`} target="_blank" rel="noopener noreferrer">Download receipt </a>}
-                               {order.paymentMethod === 'cod' ? 'Cash on Delivery' :
-                               order.paymentMethod === 'card' ? 'Card Payment' :
-                               order.paymentMethod === 'bank_transfer' ? 'Bank Transfer' : 'N/A'}
+                              {getSafeReceiptUrl(API_BASE_URL, order.bankTransferProof) && (
+                                <a href={getSafeReceiptUrl(API_BASE_URL, order.bankTransferProof)} target="_blank" rel="noopener noreferrer" style={{ marginRight: '0.5rem', color: '#2563eb', fontWeight: 600 }}>
+                                  Download receipt ↗
+                                </a>
+                              )}
+                              {getPaymentMethodLabel(order.paymentMethod)}
+                              {order.paidAt && <div>Paid at: {formatDateTime(order.paidAt)}</div>}
+                              {order.paymentReference && <div>Ref: {order.paymentReference}</div>}
+                              {order.reserveExpiresAt && <div>Reservation deadline: {formatDateTime(order.reserveExpiresAt)}</div>}
+                              {order.statusReason && <div>Status reason: {order.statusReason}</div>}
+                              {order.refundStatus === 'issued' && (
+                                <div style={{ color: '#065f46' }}>
+                                  Refund issued: {formatLkr(order.refundedAmount)} ({order.refundReference}) on {formatDateTime(order.refundedAt)}
+                                </div>
+                              )}
+                              {order.manualReconciliationRequired && (
+                                <div style={{ color: '#991b1b', fontWeight: 600 }}>
+                                  Manual reconciliation: {order.manualReconciliationReason}
+                                </div>
+                              )}
                             </div>
                           </div>
                           <div>
@@ -621,6 +837,35 @@ const OrderList = () => {
             </div>
           </div>
         </div>
+      )}
+      {verifyModalOrder && (
+        <VerifyPaymentModal
+          order={verifyModalOrder}
+          mode="bank_transfer"
+          apiBaseUrl={API_BASE_URL}
+          submitting={submittingId === verifyModalOrder._id}
+          onClose={() => setVerifyModalOrder(null)}
+          onSubmit={handleVerifyPayment}
+        />
+      )}
+
+      {declineModalOrder && (
+        <DeclineOrCancelModal
+          order={declineModalOrder}
+          actionType="decline"
+          submitting={submittingId === declineModalOrder._id}
+          onClose={() => setDeclineModalOrder(null)}
+          onSubmit={({ reason, notifyCustomer }) => submitStatusChange(declineModalOrder._id, 'declined', { reason, notifyCustomer })}
+        />
+      )}
+
+      {refundModalOrder && (
+        <RecordRefundModal
+          order={refundModalOrder}
+          submitting={submittingId === refundModalOrder._id}
+          onClose={() => setRefundModalOrder(null)}
+          onSubmit={handleRecordRefund}
+        />
       )}
     </div>
   );

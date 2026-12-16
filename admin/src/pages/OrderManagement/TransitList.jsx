@@ -1,10 +1,17 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useCallback } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { toast } from 'react-toastify';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faTruck } from '@fortawesome/free-solid-svg-icons';
+import {
+  DeliverOrderModal,
+  FailedDeliveryModal,
+  isOrderPaid,
+  getPaymentMethodLabel,
+  getPaymentStatusMeta,
+} from './FulfillmentModals';
 
 const getImageUrl = (imagePath) => {
   const baseUrl = process.env.REACT_APP_API_BASE_URL;
@@ -16,63 +23,111 @@ const getImageUrl = (imagePath) => {
 };
 
 const TransitList = () => {
-  const { token } = useAuth();
+  const { token, fulfillmentCapabilities } = useAuth();
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [actionError, setActionError] = useState('');
   const [expandedOrders, setExpandedOrders] = useState({});
+  const [submittingId, setSubmittingId] = useState(null);
+  const [deliverModalState, setDeliverModalState] = useState(null);
+  const [failedModalOrder, setFailedModalOrder] = useState(null);
 
   const API_BASE_URL = process.env.REACT_APP_API_BASE_URL || '';
+  const extendedEnabled = Boolean(fulfillmentCapabilities?.extendedFulfillmentEnabled);
 
-  useEffect(() => {
-    const fetchTransit = async () => {
-      if (!token) {
-        setError('Not authenticated. Please log in.');
-        setLoading(false);
-        return;
+  const fetchTransit = useCallback(async () => {
+    if (!token) {
+      setError('Not authenticated. Please log in.');
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
+    setError('');
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/tobeshipped/list?status=shipped`, {
+        credentials: 'include',
+        headers: { 'Authorization': `Bearer ${token}` },
+      });
+      if (!response.ok) {
+        const err = await response.json().catch(() => ({}));
+        throw new Error(err.message || 'Failed to fetch transit orders.');
       }
-      setLoading(true);
-      setError('');
-      try {
-        const response = await fetch(`${API_BASE_URL}/api/tobeshipped/list?status=shipped`, {
-          credentials: 'include',
-          headers: { 'Authorization': `Bearer ${token}` },
-        });
-        if (!response.ok) {
-          const err = await response.json();
-          throw new Error(err.message || 'Failed to fetch transit orders.');
-        }
-        const data = await response.json();
-        setOrders(data);
-      } catch (err) {
-        setError(err.message || 'Error fetching transit orders. Please try again.');
-      } finally {
-        setLoading(false);
-      }
-    };
-    fetchTransit();
+      const data = await response.json();
+      setOrders(data);
+    } catch (err) {
+      setError(err.message || 'Error fetching transit orders. Please try again.');
+    } finally {
+      setLoading(false);
+    }
   }, [token, API_BASE_URL]);
 
-  const handleMarkDelivered = async (orderId) => {
-    if (!token) return;
+  useEffect(() => {
+    fetchTransit();
+  }, [fetchTransit]);
+
+  const handleConfirmDeliver = async ({ confirmCodPayment, paymentReference, paymentNotes }) => {
+    if (!token || !deliverModalState?.order || submittingId) return;
+    const orderId = deliverModalState.order._id;
+    setSubmittingId(orderId);
+    setActionError('');
     try {
       const response = await fetch(`${API_BASE_URL}/api/tobeshipped/${orderId}/status`, {
-          credentials: 'include',
+        credentials: 'include',
         method: 'PATCH',
         headers: {
           'Content-Type': 'application/json',
           'Authorization': `Bearer ${token}`,
         },
-        body: JSON.stringify({ status: 'delivered' }),
+        body: JSON.stringify({
+          status: 'delivered',
+          ...(confirmCodPayment ? { confirmCodPayment: true, paymentReference, paymentNotes } : {}),
+        }),
       });
+      const data = await response.json().catch(() => ({}));
       if (!response.ok) {
-        const err = await response.json();
-        throw new Error(err.message || 'Failed to update status.');
+        if (response.status === 409) await fetchTransit();
+        throw new Error(data.message || 'Failed to update status.');
       }
       setOrders(prev => prev.filter(o => o._id !== orderId));
-      toast.success('Order marked as delivered.');
+      setDeliverModalState(null);
+      toast.success(confirmCodPayment ? 'Order delivered and COD payment confirmed.' : 'Order marked as delivered.');
     } catch (err) {
+      setActionError(err.message || 'Failed to mark as delivered.');
       toast.error(err.message || 'Failed to mark as delivered.');
+    } finally {
+      setSubmittingId(null);
+    }
+  };
+
+  const handleConfirmFailedDelivery = async ({ reason, notifyCustomer }) => {
+    if (!token || !failedModalOrder || submittingId) return;
+    const orderId = failedModalOrder._id;
+    setSubmittingId(orderId);
+    setActionError('');
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/tobeshipped/${orderId}/status`, {
+        credentials: 'include',
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`,
+        },
+        body: JSON.stringify({ status: 'failed_delivery', reason, notifyCustomer }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        if (response.status === 409) await fetchTransit();
+        throw new Error(data.message || 'Failed to record failed delivery.');
+      }
+      setOrders(prev => prev.filter(o => o._id !== orderId));
+      setFailedModalOrder(null);
+      toast.success('Confirmed failed delivery recorded (awaiting physical return inspection).');
+    } catch (err) {
+      setActionError(err.message || 'Failed to mark failed delivery.');
+      toast.error(err.message || 'Failed to mark failed delivery.');
+    } finally {
+      setSubmittingId(null);
     }
   };
 
@@ -160,10 +215,20 @@ const TransitList = () => {
 
   return (
     <div>
-      <div style={{ marginBottom: '1.5rem' }}>
-        <h1 className="page-title">Transit</h1>
-        <p className="page-subtitle">{orders.length} orders in transit</p>
+      <div style={{ marginBottom: '1.5rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem' }}>
+        <div>
+          <h1 className="page-title">Transit</h1>
+          <p className="page-subtitle" style={{ marginBottom: 0 }}>{orders.length} orders in transit</p>
+        </div>
+        <button onClick={fetchTransit} className="admin-btn">Refresh</button>
       </div>
+
+      {actionError && (
+        <div className="alert alert-error" style={{ marginBottom: '1rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem' }}>
+          <span>{actionError}</span>
+          <button type="button" onClick={() => setActionError('')} className="admin-btn" style={{ padding: '0.2rem 0.5rem' }}>Dismiss</button>
+        </div>
+      )}
 
       {orders.length === 0 ? (
         <div className="admin-card">
@@ -184,12 +249,17 @@ const TransitList = () => {
                 <th>Contact</th>
                 <th>Shipping Address</th>
                 <th style={{ width: '120px' }}>Status</th>
-                <th style={{ width: '140px' }}>Total Price</th>
-                <th style={{ width: '220px', textAlign: 'right' }}>Actions</th>
+                <th style={{ width: '150px' }}>Payment</th>
+                <th style={{ width: '130px' }}>Total Price</th>
+                <th style={{ width: '280px', textAlign: 'right' }}>Actions</th>
               </tr>
             </thead>
             <tbody>
-              {orders.map((order) => (
+              {orders.map((order) => {
+                const paid = isOrderPaid(order);
+                const isCodUnpaid = order.paymentMethod === 'cod' && !paid;
+                const payMeta = getPaymentStatusMeta(order);
+                return (
                 <React.Fragment key={order._id}>
                   <tr>
                     <td><span style={{ fontWeight: '600', color: '#0f172a', whiteSpace: 'nowrap' }}>#{order.orderNumber || 'N/A'}</span></td>
@@ -200,10 +270,56 @@ const TransitList = () => {
                       <div style={{ fontSize: '0.8125rem', color: '#94a3b8', marginTop: '0.125rem' }}>{order.city}, {order.postalCode}</div>
                     </td>
                     <td><span className="badge badge-info">In Transit</span></td>
+                    <td>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem', alignItems: 'flex-start' }}>
+                        <span style={{ fontSize: '0.75rem', fontWeight: 600, color: '#475569' }}>{getPaymentMethodLabel(order.paymentMethod)}</span>
+                        <span className={payMeta.className}>{payMeta.label}</span>
+                      </div>
+                    </td>
                     <td style={{ fontWeight: '600', color: '#0f172a', whiteSpace: 'nowrap' }}>LKR {order.totalPrice?.toLocaleString() || 'N/A'}</td>
                     <td>
-                      <div className="table-actions" style={{ justifyContent: 'flex-end', gap: '0.625rem' }}>
-                        <button onClick={() => handleMarkDelivered(order._id)} className="admin-btn" title="Mark as Delivered">Mark as Delivered</button>
+                      <div className="table-actions" style={{ justifyContent: 'flex-end', gap: '0.5rem', flexWrap: 'wrap' }}>
+                        {isCodUnpaid ? (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => setDeliverModalState({ order, mode: 'delivered_only' })}
+                              disabled={submittingId === order._id}
+                              className="admin-btn"
+                              title="Mark delivered without marking COD paid"
+                            >
+                              Deliver (Pending COD)
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setDeliverModalState({ order, mode: 'delivered_and_paid' })}
+                              disabled={submittingId === order._id}
+                              className="admin-btn admin-btn-primary"
+                              title="Deliver and confirm COD cash received"
+                            >
+                              Deliver &amp; Confirm COD
+                            </button>
+                          </>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setDeliverModalState({ order, mode: 'delivered_only' })}
+                            disabled={submittingId === order._id}
+                            className="admin-btn"
+                            title="Mark as Delivered"
+                          >
+                            Mark as Delivered
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => setFailedModalOrder(order)}
+                          disabled={submittingId === order._id || !extendedEnabled}
+                          className="admin-btn admin-btn-delete"
+                          title={extendedEnabled ? 'Confirm failed delivery / RTO' : 'Disabled until FULFILLMENT_EXTENDED_ACTIONS_ENABLED=true on backend'}
+                        >
+                          Failed Delivery (RTO)
+                        </button>
                         <button onClick={() => toggleExpand(order._id)} className="admin-btn">{expandedOrders[order._id] ? 'Hide' : 'View'}</button>
                         <button onClick={() => downloadPdf(order)} className="admin-btn">PDF</button>
                       </div>
@@ -211,7 +327,7 @@ const TransitList = () => {
                   </tr>
                   {expandedOrders[order._id] && order.orderItems && order.orderItems.length > 0 && (
                     <tr>
-                      <td colSpan="7" style={{ backgroundColor: '#f8fafc', padding: '1.5rem' }}>
+                      <td colSpan="8" style={{ backgroundColor: '#f8fafc', padding: '1.5rem' }}>
                         <h4 style={{ fontWeight: 600, marginBottom: '1rem', color: '#0f172a', fontSize: '0.9375rem' }}>Products in this order:</h4>
                         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(250px, 1fr))', gap: '1rem' }}>
                           {order.orderItems.map((item, index) => {
@@ -250,11 +366,31 @@ const TransitList = () => {
                     </tr>
                   )}
                 </React.Fragment>
-              ))}
+                );
+              })}
             </tbody>
           </table>
           </div>
         </div>
+      )}
+
+      {deliverModalState?.order && (
+        <DeliverOrderModal
+          order={deliverModalState.order}
+          initialMode={deliverModalState.mode}
+          submitting={submittingId === deliverModalState.order._id}
+          onClose={() => setDeliverModalState(null)}
+          onSubmit={handleConfirmDeliver}
+        />
+      )}
+
+      {failedModalOrder && (
+        <FailedDeliveryModal
+          order={failedModalOrder}
+          submitting={submittingId === failedModalOrder._id}
+          onClose={() => setFailedModalOrder(null)}
+          onSubmit={handleConfirmFailedDelivery}
+        />
       )}
     </div>
   );

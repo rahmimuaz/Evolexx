@@ -242,6 +242,15 @@ const Sidebar = ({ children }) => {
           </NavLink>
 
           <NavLink
+            to="/admin/fulfillment-exceptions"
+            className={({ isActive }) => `sidebar-link ${isActive ? 'active' : ''}`}
+            title="Exceptions & Refunds"
+          >
+            <span className="sidebar-icon"><FontAwesomeIcon icon={faExclamationTriangle} /></span>
+            {isSidebarOpen && <span className="sidebar-text">Exceptions &amp; Refunds</span>}
+          </NavLink>
+
+          <NavLink
             to="/admin/returns"
             className={({ isActive }) => `sidebar-link ${isActive ? 'active' : ''}`}
             title="Returns"
