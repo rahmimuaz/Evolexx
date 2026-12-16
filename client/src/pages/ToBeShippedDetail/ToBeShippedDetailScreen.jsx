@@ -4,6 +4,13 @@ import axios from '../../utils/api.js';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useUser } from '../../context/UserContext';
 import { toast } from 'react-toastify';
+import {
+  getCustomerOrderStatusMeta,
+  getCustomerPaymentMethodLabel,
+  getCustomerPaymentStatusMeta,
+  getCustomerReasonText,
+  getCustomerRefundMeta,
+} from '../../utils/orderStatus';
 import '../../components/OrderDetails/OrderDetails.css'; // Adjust the path as needed
 
 const API_BASE_URL = process.env.REACT_APP_API_BASE_URL;
@@ -97,6 +104,11 @@ const ToBeShippedDetailScreen = () => {
     );
   }
 
+  const statusMeta = getCustomerOrderStatusMeta(order.status);
+  const paymentMeta = getCustomerPaymentStatusMeta(order);
+  const reasonText = getCustomerReasonText(order);
+  const refundMeta = getCustomerRefundMeta(order);
+
   return (
     <div className="order-details-page-container">
       <div className="order-details-max-width-wrapper">
@@ -106,25 +118,16 @@ const ToBeShippedDetailScreen = () => {
             <div className="order-header-content">
               <h1 className="order-id-title">Shipment Details for Order #{order.orderNumber || 'N/A'}</h1>
               <div className="order-status-badges">
-                <span className={`order-status-badge ${
-                  order.status === 'delivered' ? 'status-delivered' :
-                  order.status === 'shipped' ? 'status-shipped' :
-                  order.status === 'accepted' ? 'status-approved' :
-                  'status-default'
-                }`}>
-                  {order.status.charAt(0).toUpperCase() + order.status.slice(1)}
+                <span className={`order-status-badge ${statusMeta.tbsBadgeClass}`}>
+                  {statusMeta.detailLabel}
                 </span>
-                <span className={`payment-status-badge ${
-                  order.paymentStatus === 'completed' ? 'payment-completed' :
-                  order.paymentStatus === 'failed' ? 'payment-failed' :
-                  'payment-pending'
-                }`}>
-                  Payment: {order.paymentStatus.charAt(0).toUpperCase() + order.paymentStatus.slice(1)}
+                <span className={`payment-status-badge ${paymentMeta.tbsClass}`}>
+                  Payment: {paymentMeta.label}
                 </span>
               </div>
             </div>
             <p className="order-placed-date">
-              Placed on {new Date(order.createdAt).toLocaleDateString()}
+              Placed on {new Date(order.placedAt || order.createdAt).toLocaleDateString()}
             </p>
             <div className="back-home-button-wrapper">
               <button className="back-home-btn" onClick={() => navigate('/my-orders')}>
@@ -132,6 +135,27 @@ const ToBeShippedDetailScreen = () => {
               </button>
             </div>
           </div>
+
+          {(reasonText || refundMeta) && (
+            <div className="od-notices-stack" style={{ padding: '0 1.5rem', marginTop: '1rem' }}>
+              {reasonText && (
+                <div className="od-notice-banner" data-testid="tbs-reason-banner">
+                  <strong>Update Note:</strong> {reasonText}
+                </div>
+              )}
+              {refundMeta && (
+                <div className={`od-notice-banner ${refundMeta.state === 'issued' ? 'od-refund-issued' : 'od-refund-required'}`} data-testid="tbs-refund-banner">
+                  <strong>{refundMeta.title}: Rs. {refundMeta.amount.toLocaleString('en-LK', { minimumFractionDigits: 2 })}</strong>
+                  <div>{refundMeta.message}</div>
+                  {refundMeta.date && (
+                    <small>
+                      Updated {new Date(refundMeta.date).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' })}
+                    </small>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Shipping and Payment Info */}
           <div className="info-section">
@@ -151,8 +175,8 @@ const ToBeShippedDetailScreen = () => {
               <div className="info-card">
                 <h2 className="info-heading">Payment Information</h2>
                 <div className="info-details-group">
-                  <p><span className="font-medium">Method:</span> {order.paymentMethod || 'N/A'}</p>
-                  <p><span className="font-medium">Status:</span> {order.paymentStatus || 'N/A'}</p>
+                  <p><span className="font-medium">Method:</span> {getCustomerPaymentMethodLabel(order.paymentMethod)}</p>
+                  <p><span className="font-medium">Status:</span> {paymentMeta.label}</p>
                 </div>
               </div>
             </div>

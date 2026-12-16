@@ -1043,3 +1043,91 @@
     min-width: 8px;
   }
 }
+
+.order-tracking-icon.terminal {
+  background: #dc2626;
+  border-color: #dc2626;
+  color: #fff;
+}
+
+.order-tracking-icon.terminal svg {
+  font-size: 0.7rem;
+}
+
+.sidebar-status-card {
+  background: #f9fafb;
+  border: 1px solid #e5e7eb;
+  border-radius: 10px;
+  padding: 0.85rem;
+  margin-bottom: 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  font-size: 0.82rem;
+}
+
+.sidebar-status-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+  color: #4b5563;
+}
+
+.sidebar-status-pill {
+  color: #fff;
+  font-weight: 600;
+  font-size: 0.75rem;
+  padding: 0.2rem 0.6rem;
+  border-radius: 999px;
+}
+
+.sidebar-payment-pill {
+  font-weight: 600;
+  font-size: 0.75rem;
+  padding: 0.2rem 0.6rem;
+  border-radius: 999px;
+}
+
+.sidebar-payment-pill.completed { background: #d1fae5; color: #065f46; }
+.sidebar-payment-pill.pending { background: #fef3c7; color: #92400e; }
+.sidebar-payment-pill.failed { background: #fee2e2; color: #991b1b; }
+
+.sidebar-reason-box {
+  background: #ffffff;
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+  padding: 0.55rem 0.7rem;
+  color: #374151;
+  line-height: 1.4;
+}
+
+.sidebar-refund-box {
+  border-radius: 8px;
+  padding: 0.6rem 0.75rem;
+  line-height: 1.4;
+}
+
+.sidebar-refund-box.required {
+  background: #fffbeb;
+  border: 1px solid #fcd34d;
+  color: #92400e;
+}
+
+.sidebar-refund-box.issued {
+  background: #ecfdf5;
+  border: 1px solid #86efac;
+  color: #065f46;
+}
+
+.sidebar-refund-box p {
+  margin: 0.2rem 0 0;
+  font-size: 0.78rem;
+}
+
+.sidebar-refund-date {
+  display: block;
+  margin-top: 0.2rem;
+  font-size: 0.72rem;
+  opacity: 0.85;
+}

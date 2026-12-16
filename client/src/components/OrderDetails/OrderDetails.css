@@ -63,7 +63,41 @@
 .od-status-shipped { background: #dbeafe; color: #1e40af; }
 .od-status-delivered { background: #d1fae5; color: #065f46; }
 .od-status-declined,
-.od-status-denied { background: #fee2e2; color: #991b1b; }
+.od-status-denied,
+.od-status-cancelled,
+.od-status-failed_delivery { background: #fee2e2; color: #991b1b; }
+
+.status-cancelled,
+.status-failed_delivery { background: #fee2e2; color: #991b1b; }
+
+.od-notices-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  margin-bottom: 1.5rem;
+}
+
+.od-notice-banner {
+  background: #f9fafb;
+  border: 1px solid #e5e7eb;
+  border-radius: 10px;
+  padding: 0.85rem 1rem;
+  font-size: 0.9rem;
+  color: #374151;
+  line-height: 1.45;
+}
+
+.od-refund-required {
+  background: #fffbeb;
+  border-color: #fcd34d;
+  color: #92400e;
+}
+
+.od-refund-issued {
+  background: #ecfdf5;
+  border-color: #86efac;
+  color: #065f46;
+}
 
 .od-header-actions {
   display: flex;
@@ -382,5 +416,249 @@
 
   .od-timeline-step {
     flex: 0 0 100%;
+  }
+}
+
+/* ToBeShippedDetailScreen styles (matches OrderDetails card & responsive spacing) */
+.order-details-page-container {
+  min-height: 100vh;
+  padding: 100px 20px 48px;
+  background: #f5f5f5;
+}
+
+.order-details-max-width-wrapper {
+  max-width: 900px;
+  margin: 0 auto;
+}
+
+.order-details-card {
+  background: #fff;
+  border-radius: 16px;
+  box-shadow: 0 4px 24px rgba(0, 0, 0, 0.08);
+  padding: 2rem;
+}
+
+.order-header {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  border-bottom: 1px solid #e5e7eb;
+  padding-bottom: 1.25rem;
+  margin-bottom: 1.25rem;
+}
+
+.order-id-title {
+  font-size: 1.35rem;
+  font-weight: 700;
+  color: #111827;
+  margin: 0 0 0.5rem;
+}
+
+.order-status-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.order-status-badge,
+.payment-status-badge {
+  display: inline-block;
+  padding: 0.35rem 0.75rem;
+  border-radius: 9999px;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.status-default { background: #e5e7eb; color: #374151; }
+.status-approved,
+.status-delivered { background: #d1fae5; color: #065f46; }
+.status-shipped { background: #dbeafe; color: #1e40af; }
+
+.payment-completed { background: #d1fae5; color: #065f46; }
+.payment-pending { background: #fef3c7; color: #92400e; }
+.payment-failed { background: #fee2e2; color: #991b1b; }
+
+.order-placed-date {
+  margin: 0;
+  font-size: 0.875rem;
+  color: #6b7280;
+}
+
+.back-home-button-wrapper {
+  margin-top: 0.25rem;
+}
+
+.back-home-btn {
+  padding: 0.55rem 1.15rem;
+  background: #111827;
+  color: #fff;
+  border: none;
+  border-radius: 8px;
+  font-size: 0.875rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.back-home-btn:hover {
+  background: #374151;
+}
+
+.order-details-card .od-notices-stack {
+  padding: 0 !important;
+  margin-top: 0;
+  margin-bottom: 1.5rem;
+}
+
+.info-section {
+  margin-bottom: 1.5rem;
+}
+
+.info-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+}
+
+.info-card {
+  background: #f9fafb;
+  border: 1px solid #e5e7eb;
+  border-radius: 12px;
+  padding: 1rem 1.25rem;
+}
+
+.info-heading {
+  font-size: 1rem;
+  font-weight: 700;
+  color: #111827;
+  margin: 0 0 0.75rem;
+}
+
+.info-details-group p {
+  margin: 0.35rem 0;
+  font-size: 0.9rem;
+  color: #374151;
+}
+
+.font-medium {
+  font-weight: 600;
+  color: #111827;
+}
+
+.order-items-section {
+  margin-bottom: 1.5rem;
+}
+
+.order-items-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.order-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  padding: 0.85rem 1rem;
+  border: 1px solid #e5e7eb;
+  border-radius: 10px;
+}
+
+.order-item-details {
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+  min-width: 0;
+}
+
+.product-image-wrapper-sm {
+  width: 56px;
+  height: 56px;
+  flex-shrink: 0;
+  border-radius: 8px;
+  overflow: hidden;
+  background: #f3f4f6;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.product-image-wrapper-sm .product-image {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.product-image-placeholder-small {
+  width: 56px;
+  height: 56px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #9ca3af;
+}
+
+.product-image-placeholder-small svg {
+  width: 24px;
+  height: 24px;
+}
+
+.product-info .product-name {
+  margin: 0 0 0.25rem;
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: #111827;
+}
+
+.product-info .product-quantity,
+.product-info .product-color {
+  margin: 0;
+  font-size: 0.85rem;
+  color: #6b7280;
+}
+
+.item-total-price {
+  margin: 0;
+  font-weight: 700;
+  color: #111827;
+  white-space: nowrap;
+}
+
+.order-summary-section {
+  border-top: 1px solid #e5e7eb;
+  padding-top: 1rem;
+}
+
+.order-summary-content {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.summary-heading {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 700;
+  color: #111827;
+}
+
+.total-price {
+  margin: 0;
+  font-size: 1.15rem;
+  font-weight: 700;
+  color: #111827;
+}
+
+@media (max-width: 768px) {
+  .order-details-page-container {
+    padding: 80px 14px 32px;
+  }
+
+  .order-details-card {
+    padding: 1.25rem;
+  }
+
+  .info-grid {
+    grid-template-columns: 1fr;
   }
 }

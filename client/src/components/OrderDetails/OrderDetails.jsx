@@ -4,6 +4,14 @@ import axios from '../../utils/api.js';
 import { useUser } from '../../context/UserContext';
 import { toast } from 'react-toastify';
 import { FaBox, FaChevronRight } from 'react-icons/fa';
+import {
+  getCustomerOrderStatusMeta,
+  getCustomerPaymentMethodLabel,
+  getCustomerPaymentStatusMeta,
+  getCustomerReasonText,
+  getCustomerRefundMeta,
+  isTerminalOrderStatus,
+} from '../../utils/orderStatus';
 import './OrderDetails.css';
 
 const OrderDetails = () => {
@@ -56,25 +64,9 @@ const OrderDetails = () => {
     if (e.target.nextSibling) e.target.nextSibling.style.display = 'flex';
   };
 
-  const getStatusLabel = (status) => {
-    switch ((status || '').toLowerCase()) {
-      case 'delivered': return 'Delivered';
-      case 'shipped': return 'In Transit';
-      case 'accepted':
-      case 'approved': return 'Ready to Ship';
-      case 'pending': return 'Order Placed';
-      default: return status || 'Order Placed';
-    }
-  };
+  const getStatusLabel = (status) => getCustomerOrderStatusMeta(status).detailLabel;
 
-  const getPaymentMethodLabel = (method) => {
-    if (!method) return '—';
-    const m = (method || '').toLowerCase();
-    if (m === 'cod') return 'Cash on Delivery';
-    if (m === 'bank_transfer') return 'Bank Transfer';
-    if (m === 'card') return 'Card Payment';
-    return method;
-  };
+  const getPaymentMethodLabel = (method) => getCustomerPaymentMethodLabel(method);
 
   if (loading) {
     return (
@@ -98,6 +90,16 @@ const OrderDetails = () => {
   }
 
   const addr = order.shippingAddress || {};
+  const terminal = isTerminalOrderStatus(order.status);
+  const statusMeta = getCustomerOrderStatusMeta(order.status);
+  const paymentMeta = getCustomerPaymentStatusMeta(order);
+  const reasonText = getCustomerReasonText(order);
+  const refundMeta = getCustomerRefundMeta(order);
+  const terminalDate = order.cancelledAt || order.failedDeliveryAt || order.expiredAt || order.updatedAt;
+  const terminalDateLabel =
+    String(order.status || '').toLowerCase() === 'failed_delivery'
+      ? 'Delivery Failed On'
+      : (String(order.status || '').toLowerCase() === 'cancelled' ? 'Cancelled On' : 'Closed On');
 
   return (
     <div className="od-page">
@@ -108,7 +110,7 @@ const OrderDetails = () => {
             <span className="od-icon"><FaBox /></span>
             <div>
               <h1 className="od-order-id">Order {order.orderNumber || id}</h1>
-              <span className={`od-status-badge od-status-${(order.status || 'pending').toLowerCase()}`}>
+              <span className={`od-status-badge ${statusMeta.odBadgeClass}`}>
                 {getStatusLabel(order.status)}
               </span>
             </div>
@@ -129,21 +131,23 @@ const OrderDetails = () => {
             <div className="od-detail-item">
               <span className="od-detail-label">Order Date</span>
               <span className="od-detail-value">
-                {order.createdAt ? new Date(order.createdAt).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' }) : '—'}
+                {(order.placedAt || order.createdAt) ? new Date(order.placedAt || order.createdAt).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' }) : '—'}
               </span>
             </div>
             <div className="od-detail-item">
-              <span className="od-detail-label">Delivery Date</span>
+              <span className="od-detail-label">{terminal ? terminalDateLabel : 'Delivery Date'}</span>
               <span className="od-detail-value">
-                {order.status === 'delivered' && order.updatedAt
-                  ? new Date(order.updatedAt).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' })
-                  : '3-7 days'}
+                {terminal
+                  ? (terminalDate ? new Date(terminalDate).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' }) : 'Closed')
+                  : (order.status === 'delivered' && (order.deliveredAt || order.updatedAt)
+                    ? new Date(order.deliveredAt || order.updatedAt).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' })
+                    : '3-7 days')}
               </span>
             </div>
           </div>
           <div className="od-detail-item">
-            <span className="od-detail-label">Courier</span>
-            <span className="od-detail-value">Standard Delivery</span>
+            <span className="od-detail-label">{terminal ? 'Fulfillment' : 'Courier'}</span>
+            <span className="od-detail-value">{terminal ? 'Closed (No further delivery)' : 'Standard Delivery'}</span>
           </div>
           <div className="od-detail-item">
             <span className="od-detail-label">Address</span>
@@ -152,6 +156,27 @@ const OrderDetails = () => {
             </span>
           </div>
         </div>
+
+        {(reasonText || refundMeta) && (
+          <div className="od-notices-stack">
+            {reasonText && (
+              <div className="od-notice-banner" data-testid="od-reason-banner">
+                <strong>Update Note:</strong> {reasonText}
+              </div>
+            )}
+            {refundMeta && (
+              <div className={`od-notice-banner ${refundMeta.state === 'issued' ? 'od-refund-issued' : 'od-refund-required'}`} data-testid="od-refund-banner">
+                <strong>{refundMeta.title}: Rs. {refundMeta.amount.toLocaleString('en-LK', { minimumFractionDigits: 2 })}</strong>
+                <div>{refundMeta.message}</div>
+                {refundMeta.date && (
+                  <small>
+                    Updated {new Date(refundMeta.date).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' })}
+                  </small>
+                )}
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Order Summary */}
         <div className="od-summary">
@@ -165,8 +190,8 @@ const OrderDetails = () => {
               </div>
               <div className="od-payment-row">
                 <span>Status</span>
-                <span className={`od-payment-status od-payment-${(order.paymentStatus || 'pending').toLowerCase()}`}>
-                  {order.paymentStatus?.charAt(0).toUpperCase()}{order.paymentStatus?.slice(1) || 'Pending'}
+                <span className={`od-payment-status ${paymentMeta.tone}`}>
+                  {paymentMeta.label}
                 </span>
               </div>
             </div>

@@ -2,7 +2,18 @@ import React, { useEffect, useState } from 'react';
 import axios from '../../utils/api.js';
 import { useUser } from '../../context/UserContext';
 import { Link } from 'react-router-dom';
-import { FaBox, FaTruck, FaSearch, FaCalendarAlt, FaCheck, FaUndo } from 'react-icons/fa';
+import { FaBox, FaTruck, FaSearch, FaCalendarAlt, FaCheck, FaTimes, FaUndo } from 'react-icons/fa';
+import {
+  getCustomerOrderStatusMeta,
+  getCustomerPaymentMethodLabel,
+  getCustomerPaymentStatusMeta,
+  getCustomerReasonText,
+  getCustomerRefundMeta,
+  getCustomerTimelineSteps,
+  getCustomerTrackingHeadline,
+  getEstimatedDeliveryDays,
+  isTerminalOrderStatus,
+} from '../../utils/orderStatus';
 import mapBg from '../../assets/map.png';
 import './MyOrders.css';
 
@@ -118,32 +129,14 @@ const MyOrders = () => {
 
   const getStatusColor = (status, order) => {
     const ret = order && getReturnForOrder(order._id, order.type);
-    if (ret && ['approved', 'received', 'refunded'].includes(ret.status)) return '#ef4444';
-    switch ((status || '').toLowerCase()) {
-      case 'delivered': return '#22c55e';
-      case 'shipped': return '#f97316';
-      case 'accepted':
-      case 'approved': return '#eab308';
-      case 'pending': return '#9ca3af';
-      case 'declined':
-      case 'denied': return '#6b7280';
-      default: return '#9ca3af';
-    }
+    const returned = Boolean(ret && ['approved', 'received', 'refunded'].includes(ret.status));
+    return getCustomerOrderStatusMeta(status, { returned }).dotColor;
   };
 
   const getStatusLabel = (status, order) => {
     const ret = order && getReturnForOrder(order._id, order.type);
-    if (ret && ['approved', 'received', 'refunded'].includes(ret.status)) return 'Returned';
-    switch ((status || '').toLowerCase()) {
-      case 'delivered': return 'Delivered';
-      case 'shipped': return 'In Transit';
-      case 'accepted':
-      case 'approved': return 'Approved';
-      case 'pending': return 'Processing';
-      case 'declined':
-      case 'denied': return 'Declined';
-      default: return status || 'N/A';
-    }
+    const returned = Boolean(ret && ['approved', 'received', 'refunded'].includes(ret.status));
+    return getCustomerOrderStatusMeta(status, { returned }).label;
   };
 
   const getTypeIcon = (type) =>
@@ -153,8 +146,10 @@ const MyOrders = () => {
       <span className="parcel-icon courier"><FaBox /></span>
     );
 
-  const getTypeLabel = (type) =>
-    type === 'ToBeShipped' ? 'Shipping' : 'Processing';
+  const getTypeLabel = (order) => {
+    if (isTerminalOrderStatus(order?.status)) return 'Closed';
+    return order?.type === 'ToBeShipped' ? 'Shipping' : 'Processing';
+  };
 
   const getRouteText = (order) => {
     const addr = order?.shippingAddress;
@@ -171,40 +166,16 @@ const MyOrders = () => {
     return `${API_BASE_URL}/uploads/${imagePath}`;
   };
 
-  const getTimelineSteps = (order) => {
-    if (!order) return [];
-    const status = (order.status || '').toLowerCase();
-    const createdAt = order.createdAt ? new Date(order.createdAt) : null;
-    const shippedAt = order.shippedAt || order.updatedAt || createdAt;
-    const deliveredAt = order.deliveredAt || order.updatedAt || createdAt;
-
-    const steps = [
-      { label: 'Placed', done: true, date: createdAt },
-      { label: 'Ready to ship', done: ['accepted', 'approved', 'shipped', 'delivered'].includes(status), date: status !== 'pending' ? createdAt : null },
-      { label: 'In Transit', done: ['shipped', 'delivered'].includes(status), date: ['shipped', 'delivered'].includes(status) ? shippedAt : null },
-      { label: 'Delivered', done: status === 'delivered', date: status === 'delivered' ? deliveredAt : null }
-    ];
-    return steps;
-  };
+  const getTimelineSteps = (order) => getCustomerTimelineSteps(order);
 
   const getOrderTrackingStatus = (order) => {
-    if (!order) return 'Select an order';
+    if (!order) return 'Select an order to track';
     const ret = getReturnForOrder(order._id, order.type);
-    if (ret && ['approved', 'received', 'refunded'].includes(ret.status)) return 'Returned';
-    const status = (order.status || '').toLowerCase();
-    if (status === 'delivered') return 'Delivered';
-    if (status === 'shipped') return 'Product in Transit';
-    if (status === 'accepted' || status === 'approved') return 'Ready to Ship';
-    return 'Processing';
+    const returned = Boolean(ret && ['approved', 'received', 'refunded'].includes(ret.status));
+    return getCustomerTrackingHeadline(order, { returned });
   };
 
-  const getEstDays = (order) => {
-    if (!order) return null;
-    const status = (order.status || '').toLowerCase();
-    if (status === 'delivered') return null;
-    if (status === 'shipped') return 4;
-    return 4;
-  };
+  const getEstDays = (order) => getEstimatedDeliveryDays(order);
 
   const isOrderDelivered = (order) => (order?.status || '').toLowerCase() === 'delivered';
 
@@ -330,9 +301,9 @@ const MyOrders = () => {
               {selectedOrderDetails ? (
                 getTimelineSteps(selectedOrderDetails).map((step, i) => (
                   <React.Fragment key={i}>
-                    <div className={`order-tracking-step ${step.done ? 'done' : ''}`}>
-                      <div className={`order-tracking-icon ${step.done ? 'done' : ''}`}>
-                        {step.done ? <FaCheck /> : null}
+                    <div className={`order-tracking-step ${step.terminal ? 'terminal' : (step.done ? 'done' : '')}`}>
+                      <div className={`order-tracking-icon ${step.terminal ? 'terminal' : (step.done ? 'done' : '')}`}>
+                        {step.terminal ? <FaTimes /> : (step.done ? <FaCheck /> : null)}
                       </div>
                       <div className="order-tracking-step-content">
                         <strong>{step.label}</strong>
@@ -344,7 +315,7 @@ const MyOrders = () => {
                                 hour: 'numeric',
                                 minute: '2-digit'
                               })
-                            : 'Waiting...'}
+                            : (step.terminal ? 'Closed' : (step.done ? 'Completed' : 'Waiting...'))}
                         </span>
                       </div>
                     </div>
@@ -401,7 +372,7 @@ const MyOrders = () => {
                     onClick={() => setSelectedOrder(order._id)}
                   >
                     <div className="parcel-type">{getTypeIcon(order.type)}</div>
-                    <div className="parcel-type-label">{getTypeLabel(order.type)}</div>
+                    <div className="parcel-type-label">{getTypeLabel(order)}</div>
                     <div className="parcel-route">{getRouteText(order)}</div>
                     <div className="parcel-id">{order.orderNumber || order._id?.slice(-8)}</div>
                     <div className="parcel-date">
@@ -467,11 +438,11 @@ const MyOrders = () => {
                   <div className="addr-row-h receiver">
                     <span className="addr-dot-h orange" />
                     <div>
-                      <strong>{selectedOrderDetails.shippingAddress?.fullName || 'Customer'}</strong>
+                      <strong>{selectedOrderDetails.shippingAddress?.fullName || selectedOrderDetails.customerName || 'Customer'}</strong>
                       <p>
                         {[
-                          selectedOrderDetails.shippingAddress?.address,
-                          selectedOrderDetails.shippingAddress?.city
+                          selectedOrderDetails.shippingAddress?.address || selectedOrderDetails.address,
+                          selectedOrderDetails.shippingAddress?.city || selectedOrderDetails.city
                         ]
                           .filter(Boolean)
                           .join(', ')}
@@ -479,6 +450,47 @@ const MyOrders = () => {
                     </div>
                   </div>
                 </div>
+
+                {(() => {
+                  const ret = getReturnForOrder(selectedOrderDetails._id, selectedOrderDetails.type);
+                  const returned = Boolean(ret && ['approved', 'received', 'refunded'].includes(ret.status));
+                  const statusMeta = getCustomerOrderStatusMeta(selectedOrderDetails.status, { returned });
+                  const payMeta = getCustomerPaymentStatusMeta(selectedOrderDetails);
+                  const reasonText = getCustomerReasonText(selectedOrderDetails);
+                  const refundMeta = getCustomerRefundMeta(selectedOrderDetails);
+                  return (
+                    <div className="sidebar-status-card" data-testid="sidebar-order-status-summary">
+                      <div className="sidebar-status-row">
+                        <span>Order Status</span>
+                        <span className="sidebar-status-pill" style={{ backgroundColor: statusMeta.dotColor }}>
+                          {statusMeta.label}
+                        </span>
+                      </div>
+                      <div className="sidebar-status-row">
+                        <span>Payment ({getCustomerPaymentMethodLabel(selectedOrderDetails.paymentMethod)})</span>
+                        <span className={`sidebar-payment-pill ${payMeta.tone}`}>
+                          {payMeta.label}
+                        </span>
+                      </div>
+                      {reasonText && (
+                        <div className="sidebar-reason-box">
+                          <strong>Status Note:</strong> {reasonText}
+                        </div>
+                      )}
+                      {refundMeta && (
+                        <div className={`sidebar-refund-box ${refundMeta.state}`} data-testid="sidebar-refund-notice">
+                          <strong>{refundMeta.title}: Rs. {refundMeta.amount.toLocaleString('en-LK', { minimumFractionDigits: 2 })}</strong>
+                          <p>{refundMeta.message}</p>
+                          {refundMeta.date && (
+                            <span className="sidebar-refund-date">
+                              Updated {new Date(refundMeta.date).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' })}
+                            </span>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
 
                 {/* Order details - products always visible */}
                 <div className="sidebar-order-details">
