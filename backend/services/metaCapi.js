@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { isIP } from 'node:net';
 import MetaCapiEvent from '../models/MetaCapiEvent.js';
 import Order from '../models/Order.js';
+import ToBeShipped from '../models/ToBeShipped.js';
 import User from '../models/userModel.js';
 
 const APPROVED_HOSTS = new Set(['evolexx.lk', 'www.evolexx.lk']);
@@ -293,10 +294,13 @@ const defaultStore = {
   },
 };
 
-const defaultIsOrderEligible = async (orderId) => {
+export const defaultIsOrderEligible = async (orderId) => {
   if (!isObjectId(orderId)) return false;
-  const doc = await Order.exists({ _id: orderId, status: { $nin: ['declined', 'denied'] } });
-  return Boolean(doc);
+  const [orderDoc, shipmentDoc] = await Promise.all([
+    Order.exists({ _id: orderId, status: { $nin: ['declined', 'denied'] } }),
+    ToBeShipped.exists({ orderId, status: { $nin: ['cancelled', 'failed_delivery'] } }),
+  ]);
+  return Boolean(orderDoc || shipmentDoc);
 };
 
 const defaultGetUserMarketingConsent = async (userId) => {

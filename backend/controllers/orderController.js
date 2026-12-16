@@ -4,14 +4,24 @@ import { restoreStock } from '../services/inventory.js';
 import { emailHtml, safeHtml } from '../utils/validation.js';
 import mongoose from 'mongoose';
 import { badRequest, resolveSelection } from '../utils/productSelection.js';
-import Order from '../models/Order.js';
+import Order, { computeReservationExpiry } from '../models/Order.js';
 import User from '../models/userModel.js';
 import ToBeShipped from '../models/ToBeShipped.js'; // Import the ToBeShipped model
+import ReturnRequest from '../models/ReturnRequest.js';
 import Product from '../models/Product.js';
 
 import asyncHandler from 'express-async-handler';
 import { sendEmail } from '../utils/sendEmail.js';
 import { sendOrderPurchaseCapi } from '../services/metaCapi.js';
+import { invalidateMetaCatalogFeedCache } from '../services/metaCatalogFeed.js';
+import {
+  isBankTransferVerificationRequired,
+  isExtendedFulfillmentEnabled,
+  ensureToBeShippedOrderIdIndex,
+  stripAdminOrderAuditFields,
+  resolveFullRemainingRefundAmount,
+  attachRemainingRefundableAmounts,
+} from '../utils/fulfillmentConfig.js';
 import OrderIdempotency from '../models/OrderIdempotency.js';
 import {
   IDEMPOTENCY_KEY_PATTERN,
@@ -71,18 +81,31 @@ export const getOrders = asyncHandler(async (req, res) => {
     .lean(); // Use lean() to get plain objects
 
   // Serialize orders to convert Map objects to plain objects
-  const serializedOrders = orders.map(order => ({
-    ...order,
-    orderItems: serializeOrderItems(order.orderItems)
-  }));
+  const serializedOrders = await attachRemainingRefundableAmounts(
+    orders.map(order => ({
+      ...order,
+      orderItems: serializeOrderItems(order.orderItems)
+    })),
+    ReturnRequest
+  );
 
   res.status(200).json(serializedOrders);
 });
+
+const getAdminActorId = (req) => req.admin?._id || (req.userType === 'admin' ? req.user?._id : null);
+
+const conflict = (message) => Object.assign(new Error(message), { statusCode: 409 });
+
+const optionalText = (value, name, max = 500) => {
+  if (value === undefined || value === null || value === '') return undefined;
+  return text(value, name, max);
+};
 
 const normalizeShipmentAsOrder = shipment => ({
   ...shipment,
   _id: shipment.orderId,
   shipmentId: shipment._id,
+  createdAt: shipment.placedAt || shipment.createdAt,
   shippingAddress: {
     fullName: shipment.customerName,
     email: shipment.email,
@@ -111,10 +134,10 @@ const loadOrderForReplay = async (orderId, userId) => {
   if (!order) return null;
   const ownerId = order.user?._id || order.user;
   if (String(ownerId) !== String(userId)) return null;
-  return {
+  return stripAdminOrderAuditFields({
     ...order,
     orderItems: serializeOrderItems(order.orderItems),
-  };
+  });
 };
 
 const sendIdempotentReplay = async (res, record, userId) => {
@@ -204,7 +227,7 @@ export const getOrderById = asyncHandler(async (req, res) => {
     orderItems: serializeOrderItems(order.orderItems)
   };
 
-  res.status(200).json(serializedOrder);
+  res.status(200).json(req.userType === 'admin' ? serializedOrder : stripAdminOrderAuditFields(serializedOrder));
 });
 
 // @desc    Create a new order
@@ -411,6 +434,7 @@ export const createOrder = asyncHandler(async (req, res) => {
       [order] = await Order.create([{
         orderNumber, user: user._id, orderItems: finalOrderItems,
         shippingAddress, paymentMethod, totalPrice: finalTotalPrice,
+        reserveExpiresAt: computeReservationExpiry(paymentMethod),
         ...(paymentMethod === 'bank_transfer' && { bankTransferProof }),
       }], { session });
       if (paymentMethod === 'bank_transfer') {
@@ -481,6 +505,7 @@ export const createOrder = asyncHandler(async (req, res) => {
   } finally {
     await session.endSession();
   }
+  try { invalidateMetaCatalogFeedCache(); } catch { /* Cache invalidation must not fail checkout. */ }
 
   const alertEmail = process.env.ALERT_EMAIL_USER || process.env.EMAIL_USER;
   if (alertEmail) {
@@ -632,7 +657,7 @@ export const createOrder = asyncHandler(async (req, res) => {
       orderItems: serializeOrderItems(populatedOrder.orderItems)
     };
 
-    res.status(201).json(serializedOrder);
+    res.status(201).json(stripAdminOrderAuditFields(serializedOrder));
     try {
       void sendOrderPurchaseCapi({ order: serializedOrder, req }).catch(() => {});
     } catch { /* Analytics dispatch must never affect checkout. */ }
@@ -648,35 +673,145 @@ export const createOrder = asyncHandler(async (req, res) => {
 // @access  Private/Admin
 export const updateOrderStatus = asyncHandler(async (req, res) => {
   const { status } = req.body;
+  const reason = optionalText(req.body?.reason, 'reason', 500) || '';
+  const notifyCustomer = req.body?.notifyCustomer !== false;
+  if (status === 'accepted') {
+    await ensureToBeShippedOrderIdIndex(ToBeShipped);
+  }
   const session = await mongoose.startSession();
   let result;
+  let stockChanged = false;
   try {
     await session.withTransaction(async () => {
       const order = await Order.findById(req.params.id).session(session).populate('orderItems.product');
       if (!order) throw badRequest('Order not found.');
       const flow = { pending: ['approved', 'accepted', 'declined', 'denied'], approved: ['accepted', 'declined', 'denied'] };
       if (!flow[order.status]?.includes(status)) throw badRequest(`Cannot change status from ${order.status} to ${status}.`);
-      if (['declined', 'denied'].includes(status)) await restoreStock(order, session);
+
+      const requireBankVerification = isBankTransferVerificationRequired();
+      if (
+        requireBankVerification &&
+        status === 'accepted' &&
+        order.paymentMethod === 'bank_transfer' &&
+        !(order.isPaid || order.paymentStatus === 'completed')
+      ) {
+        throw badRequest('Bank transfer payment must be verified before accepting this order.');
+      }
+
       if (status === 'accepted') {
         const address = order.shippingAddress;
+        const deleteFilter = {
+          _id: order._id,
+          status: order.status,
+          ...(requireBankVerification && order.paymentMethod === 'bank_transfer'
+            ? { $or: [{ isPaid: true }, { paymentStatus: 'completed' }] }
+            : {}),
+        };
+        const deleted = await Order.deleteOne(deleteFilter, { session });
+        if (deleted.deletedCount !== 1) {
+          throw conflict('Order was already updated concurrently. Please refresh and try again.');
+        }
+
+        const isPaid = Boolean(order.isPaid || order.paymentStatus === 'completed');
         [result] = await ToBeShipped.create([{
-          orderId: order._id, user: order.user, orderNumber: order.orderNumber,
-          customerName: address.fullName, email: address.email, mobileNumber: address.phone,
-          address: address.address, city: address.city, postalCode: address.postalCode,
-          paymentMethod: order.paymentMethod, paymentStatus: order.paymentStatus,
-          bankTransferProof: order.bankTransferProof, totalPrice: order.totalPrice, status: 'accepted',
-          orderItems: order.orderItems.map(item => ({ ...item.toObject(), product: item.product?._id || item.product, name: item.name || item.product?.name || 'Product' })),
+          orderId: order._id,
+          user: order.user,
+          orderNumber: order.orderNumber,
+          placedAt: order.createdAt,
+          acceptedAt: new Date(),
+          customerName: address.fullName,
+          email: address.email,
+          mobileNumber: address.phone,
+          address: address.address,
+          city: address.city,
+          postalCode: address.postalCode,
+          paymentMethod: order.paymentMethod,
+          paymentStatus: order.paymentStatus,
+          isPaid,
+          paidAt: order.paidAt,
+          paymentConfirmedBy: order.paymentConfirmedBy,
+          paymentReference: order.paymentReference || '',
+          paymentNotes: order.paymentNotes || '',
+          bankTransferProof: order.bankTransferProof,
+          totalPrice: order.totalPrice,
+          status: 'accepted',
+          orderItems: order.orderItems.map(item => ({
+            ...item.toObject(),
+            product: item.product?._id || item.product,
+            name: item.name || item.product?.name || 'Product',
+          })),
         }], { session });
-        await Order.deleteOne({ _id: order._id }, { session });
+      } else if (['declined', 'denied'].includes(status)) {
+        const locked = await Order.findOneAndUpdate(
+          { _id: order._id, status: order.status },
+          {
+            $set: {
+              status,
+              statusReason: reason,
+              verificationOverdue: false,
+            },
+          },
+          { session, returnDocument: 'before' }
+        ).populate('orderItems.product');
+        if (!locked) {
+          throw conflict('Order was already updated concurrently. Please refresh and try again.');
+        }
+        const restockResult = await restoreStock(locked, session);
+        stockChanged = Boolean(restockResult?.restored);
+        const wasPaid = Boolean(locked.isPaid || locked.paymentStatus === 'completed');
+        result = await Order.findByIdAndUpdate(
+          locked._id,
+          {
+            $set: {
+              stockRestored: true,
+              manualReconciliationRequired: false,
+              manualReconciliationReason: '',
+              ...(wasPaid ? { refundRequired: true, refundRequiredAt: new Date(), refundStatus: 'required' } : {}),
+            },
+          },
+          { session, returnDocument: 'after' }
+        );
       } else {
-        order.status = status;
-        await order.save({ session });
-        result = order;
+        result = await Order.findOneAndUpdate(
+          { _id: order._id, status: 'pending' },
+          { $set: { status: 'approved' } },
+          { session, returnDocument: 'after' }
+        );
+        if (!result) {
+          throw conflict('Order was already updated concurrently. Please refresh and try again.');
+        }
       }
     });
+  } catch (err) {
+    if (err?.manualReconciliation) {
+      await Order.updateOne(
+        { _id: req.params.id },
+        {
+          $set: {
+            manualReconciliationRequired: true,
+            manualReconciliationReason: err.message,
+          },
+        }
+      ).catch(() => {});
+      return res.status(409).json({
+        message: err.message,
+        manualReconciliationRequired: true,
+      });
+    }
+    if (err?.code === 11000 || err?.codeName === 'WriteConflict' || err?.errorLabels?.includes?.('TransientTransactionError')) {
+      throw conflict('Order was already updated concurrently. Please refresh and try again.');
+    }
+    throw err;
   } finally { await session.endSession(); }
-  const recipient = result.shippingAddress?.email || result.email;
-  if (recipient) await sendEmail(recipient, `Order ${result.orderNumber}: ${status}`, emailHtml`<p>Your order ${result.orderNumber} is now ${status}.</p>`);
+
+  if (stockChanged) {
+    try { invalidateMetaCatalogFeedCache(); } catch { /* Cache invalidation must not fail transition. */ }
+  }
+  const recipient = result?.shippingAddress?.email || result?.email;
+  if (notifyCustomer && recipient) {
+    sendEmail(recipient, `Order ${result.orderNumber}: ${status}`, emailHtml`<p>Your order ${result.orderNumber} is now ${status}.</p>`)
+      .catch(err => console.error('Order status email failed:', err?.name || 'error'));
+  }
   res.json(result);
 });
 
@@ -684,21 +819,62 @@ export const updatePaymentStatus = asyncHandler(async (req, res) => {
   const { paymentStatus } = req.body;
 
   if (!['pending', 'completed', 'failed'].includes(paymentStatus)) {
-    res.status(400);
-    throw new Error('Invalid payment status');
+    throw badRequest('Invalid payment status');
+  }
+  const paymentReference = optionalText(req.body?.paymentReference, 'payment reference', 120);
+  const paymentNotes = optionalText(req.body?.paymentNotes, 'payment notes', 500);
+
+  const current = await Order.findById(req.params.id).lean();
+  if (!current) {
+    res.status(404);
+    throw new Error('Order not found');
+  }
+  if (current.paymentMethod === 'cod') {
+    throw badRequest('COD payments can only be confirmed after delivery.');
+  }
+  if (['declined', 'denied'].includes(current.status)) {
+    throw badRequest('Cannot update payment status for a declined order.');
+  }
+  if (current.paymentStatus === 'completed' || current.isPaid) {
+    throw conflict('Payment has already been confirmed for this order.');
   }
 
-  const order = await Order.findByIdAndUpdate(
-    req.params.id,
-    { paymentStatus },
+  const now = new Date();
+  const actorId = getAdminActorId(req);
+  const setFields = {
+    paymentStatus,
+    isPaid: paymentStatus === 'completed',
+    ...(paymentStatus === 'completed' ? {
+      paidAt: now,
+      ...(actorId ? { paymentConfirmedBy: actorId } : {}),
+      verificationOverdue: false,
+    } : {}),
+    ...(paymentStatus === 'failed' ? { verificationOverdue: false } : {}),
+    ...(paymentReference !== undefined ? { paymentReference } : {}),
+    ...(paymentNotes !== undefined ? { paymentNotes } : {}),
+  };
+
+  const order = await Order.findOneAndUpdate(
+    {
+      _id: req.params.id,
+      status: { $in: ['pending', 'approved'] },
+      paymentMethod: 'bank_transfer',
+      paymentStatus: { $ne: 'completed' },
+      isPaid: { $ne: true },
+    },
+    { $set: setFields },
     { returnDocument: 'after' }
   )
     .populate('orderItems.product')
-    .lean(); // Use lean() to get plain objects
+    .lean();
 
   if (!order) {
-    res.status(404);
-    throw new Error('Order not found');
+    const latest = await Order.findById(req.params.id).select('_id').lean();
+    if (!latest) {
+      res.status(404);
+      throw new Error('Order not found');
+    }
+    throw conflict('Payment has already been updated concurrently.');
   }
 
   // Serialize order to convert Map objects to plain objects
@@ -710,20 +886,99 @@ export const updatePaymentStatus = asyncHandler(async (req, res) => {
   res.status(200).json(serializedOrder);
 });
 
+// @desc    Record an admin-verified refund for a declined/denied prepaid Order
+// @route   PATCH /api/orders/:id/refund
+// @access  Private/Admin
+export const recordOrderRefund = asyncHandler(async (req, res) => {
+  if (!isExtendedFulfillmentEnabled()) {
+    const err = new Error('Extended fulfillment actions are currently disabled.');
+    err.statusCode = 503;
+    throw err;
+  }
+
+  const refundReference = text(req.body?.refundReference, 'refund reference', 120);
+  const refundNotes = optionalText(req.body?.refundNotes, 'refund notes', 500) || '';
+  const current = await Order.findById(req.params.id).lean();
+  if (!current) {
+    res.status(404);
+    throw new Error('Order not found');
+  }
+  if (!['declined', 'denied'].includes(current.status)) {
+    throw badRequest('Verified refunds on pre-dispatch orders require declined or denied status.');
+  }
+  if (!(current.isPaid || current.paymentStatus === 'completed') || !current.refundRequired) {
+    throw badRequest('Only prepaid orders flagged as refundRequired can record a verified refund.');
+  }
+  if (current.refundStatus === 'issued') {
+    throw conflict('A refund has already been recorded for this order.');
+  }
+
+  const existingRefundedReturns = await ReturnRequest.find({
+    orderNumber: current.orderNumber,
+    status: 'refunded',
+  }).select('totalRefundAmount').lean();
+  const alreadyRefundedViaReturns = existingRefundedReturns.reduce(
+    (sum, r) => sum + (Number(r.totalRefundAmount) || 0),
+    0
+  );
+  const refundedAmount = resolveFullRemainingRefundAmount(
+    current.totalPrice,
+    alreadyRefundedViaReturns,
+    req.body?.refundedAmount
+  );
+  const actorId = getAdminActorId(req);
+
+  const updated = await Order.findOneAndUpdate(
+    {
+      _id: current._id,
+      status: { $in: ['declined', 'denied'] },
+      refundRequired: true,
+      refundStatus: { $ne: 'issued' },
+    },
+    {
+      $set: {
+        refundStatus: 'issued',
+        refundedAmount,
+        refundedAt: new Date(),
+        ...(actorId ? { refundedBy: actorId } : {}),
+        refundReference,
+        refundNotes,
+      },
+    },
+    { returnDocument: 'after' }
+  )
+    .populate('orderItems.product')
+    .lean();
+
+  if (!updated) {
+    throw conflict('Refund was already recorded concurrently.');
+  }
+
+  res.status(200).json({
+    ...updated,
+    orderItems: serializeOrderItems(updated.orderItems),
+  });
+});
+
 // @desc    Delete an order
 // @route   DELETE /api/orders/:id
 // @access  Private/Admin
 export const deleteOrder = asyncHandler(async (req, res) => {
   const session = await mongoose.startSession();
+  let stockChanged = false;
   try {
     await session.withTransaction(async () => {
       const order = await Order.findById(req.params.id).session(session);
       if (!order) throw badRequest('Order not found.');
       if (!['pending', 'approved', 'declined', 'denied'].includes(order.status)) throw badRequest('Fulfilled orders cannot be deleted.');
-      await restoreStock(order, session);
+      const restockResult = await restoreStock(order, session);
+      stockChanged = Boolean(restockResult?.restored);
       await Order.deleteOne({ _id: order._id }, { session });
     });
   } finally { await session.endSession(); }
+  if (stockChanged) {
+    try { invalidateMetaCatalogFeedCache(); } catch { /* Cache invalidation must not fail delete. */ }
+  }
   res.json({ message: 'Order deleted successfully' });
 });
 
@@ -736,7 +991,7 @@ export const getMyOrders = asyncHandler(async (req, res) => {
     .lean(); // Use lean() to get plain objects
 
   // Serialize orders to convert Map objects to plain objects
-  const serializedOrders = orders.map(order => ({
+  const serializedOrders = orders.map(order => stripAdminOrderAuditFields({
     ...order,
     orderItems: serializeOrderItems(order.orderItems)
   }));

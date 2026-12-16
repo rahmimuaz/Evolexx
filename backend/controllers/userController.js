@@ -3,6 +3,7 @@ import asyncHandler from 'express-async-handler';
 import User from '../models/userModel.js';
 import Product from '../models/Product.js';
 import Order from '../models/Order.js';
+import ToBeShipped from '../models/ToBeShipped.js';
 import MetaCapiEvent from '../models/MetaCapiEvent.js';
 import { OAuth2Client } from 'google-auth-library';
 import { issueSession } from '../services/sessions.js';
@@ -96,15 +97,29 @@ export const updateMarketingPreference = asyncHandler(async (req, res) => {
   const user = await User.findByIdAndUpdate(
     req.user._id,
     { $set: { marketingConsent: { status, updatedAt } } },
-    { new: true },
+    { returnDocument: 'after' },
   );
   if (!user) {
     res.status(404);
     throw new Error('User not found');
   }
   if (status === 'denied') {
-    const orders = await Order.find({ user: req.user._id }).select('_id').lean();
-    const orderIds = Array.isArray(orders) ? orders.map(o => o._id) : [];
+    const [orders, shipments] = await Promise.all([
+      Order.find({ user: req.user._id }).select('_id').lean(),
+      ToBeShipped.find({ user: req.user._id }).select('orderId').lean(),
+    ]);
+    const orderIdMap = new Map();
+    if (Array.isArray(orders)) {
+      for (const o of orders) {
+        if (o?._id) orderIdMap.set(String(o._id), o._id);
+      }
+    }
+    if (Array.isArray(shipments)) {
+      for (const s of shipments) {
+        if (s?.orderId) orderIdMap.set(String(s.orderId), s.orderId);
+      }
+    }
+    const orderIds = Array.from(orderIdMap.values());
     if (orderIds.length > 0) {
       await MetaCapiEvent.updateMany(
         { orderId: { $in: orderIds }, status: 'pending' },

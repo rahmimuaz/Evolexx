@@ -51,8 +51,28 @@ const toBeShippedSchema = mongoose.Schema(
     },
     paymentStatus: {
       type: String,
+      enum: ['pending', 'completed', 'failed'],
       required: true,
       default: 'pending',
+    },
+    isPaid: {
+      type: Boolean,
+      default: false,
+    },
+    paidAt: {
+      type: Date,
+    },
+    paymentConfirmedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Admin',
+    },
+    paymentReference: {
+      type: String,
+      default: '',
+    },
+    paymentNotes: {
+      type: String,
+      default: '',
     },
     totalPrice: {
       type: Number,
@@ -62,8 +82,14 @@ const toBeShippedSchema = mongoose.Schema(
     status: {
       type: String,
       required: true,
-      enum: ['accepted', 'shipped', 'delivered', 'cancelled'], // Added 'cancelled' for completeness
+      enum: ['accepted', 'shipped', 'delivered', 'cancelled', 'failed_delivery'],
       default: 'accepted',
+    },
+    placedAt: {
+      type: Date,
+    },
+    acceptedAt: {
+      type: Date,
     },
     orderItems: [
       {
@@ -95,12 +121,92 @@ const toBeShippedSchema = mongoose.Schema(
     deliveredAt: {
       type: Date,
     },
+    cancelledAt: {
+      type: Date,
+    },
+    failedDeliveryAt: {
+      type: Date,
+    },
+    cancellationReason: {
+      type: String,
+      default: '',
+    },
+    cancelledBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Admin',
+    },
+    refundRequired: {
+      type: Boolean,
+      default: false,
+    },
+    refundRequiredAt: {
+      type: Date,
+    },
+    refundStatus: {
+      type: String,
+      enum: ['none', 'required', 'issued'],
+      default: 'none',
+    },
+    refundedAmount: {
+      type: Number,
+      default: 0,
+    },
+    refundedAt: {
+      type: Date,
+    },
+    refundedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Admin',
+    },
+    refundReference: {
+      type: String,
+      default: '',
+    },
+    refundNotes: {
+      type: String,
+      default: '',
+    },
+    restockResolved: {
+      type: Boolean,
+      default: false,
+    },
+    restockDisposition: {
+      type: String,
+      enum: ['none', 'reserved_released', 'pending_receipt', 'sellable_restocked', 'damaged', 'lost', 'manual_reconciliation'],
+      default: 'none',
+    },
+    restockedAt: {
+      type: Date,
+    },
+    restockedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Admin',
+    },
+    restockNotes: {
+      type: String,
+      default: '',
+    },
+    manualReconciliationRequired: {
+      type: Boolean,
+      default: false,
+    },
+    manualReconciliationReason: {
+      type: String,
+      default: '',
+    },
   },
   {
     timestamps: true,
   }
 );
 
-const ToBeShipped = mongoose.model('ToBeShipped', toBeShippedSchema);
+toBeShippedSchema.index({ orderId: 1 }, { unique: true });
+toBeShippedSchema.index({ status: 1, createdAt: -1 });
+toBeShippedSchema.index({ user: 1, createdAt: -1 });
+toBeShippedSchema.index({ placedAt: -1 });
+toBeShippedSchema.index({ paidAt: -1 });
+toBeShippedSchema.index({ refundedAt: -1 });
+
+const ToBeShipped = mongoose.models.ToBeShipped || mongoose.model('ToBeShipped', toBeShippedSchema);
 
 export default ToBeShipped;

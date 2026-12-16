@@ -332,3 +332,252 @@ test('GET /api/admin/analytics/ga4 enforces auth/range and getGa4FullDashboard p
     },
   ]);
 });
+
+test('Phase 0B financial reconciliation preserves cancelled prepaid payments, avoids double-subtracting refunds, and flags historical gaps', async () => {
+  await Promise.all([
+    Order.deleteMany({}),
+    ToBeShipped.deleteMany({}),
+    LocalSale.deleteMany({}),
+    ReturnRequest.deleteMany({}),
+  ]);
+
+  const now = new Date('2026-12-16T10:00:00.000Z');
+  const placedInside = new Date('2026-12-15T10:00:00.000Z');
+  const paidInside = new Date('2026-12-16T08:00:00.000Z');
+  const priorPlacement = new Date('2026-11-01T10:00:00.000Z');
+
+  // 1. Prepaid bank transfer order placed in window, paid, then cancelled before dispatch (not yet refunded)
+  await ToBeShipped.create({
+    orderId: new mongoose.Types.ObjectId(),
+    orderNumber: 'OID-CANCEL-UNREFUNDED',
+    user: customer._id,
+    customerName: 'Shopper',
+    email: 'shopper@example.com',
+    mobileNumber: '0771234567',
+    address: '123 Street',
+    city: 'Colombo',
+    postalCode: '00100',
+    paymentMethod: 'bank_transfer',
+    paymentStatus: 'completed',
+    isPaid: true,
+    paidAt: paidInside,
+    totalPrice: 4000,
+    status: 'cancelled',
+    placedAt: placedInside,
+    cancelledAt: paidInside,
+    refundRequired: true,
+    refundRequiredAt: paidInside,
+    orderItems: [{ name: 'Phone A', product: productA._id, quantity: 1, price: 4000 }],
+    createdAt: placedInside,
+  });
+
+  // 2. Prepaid order placed in window, paid, cancelled, and already refunded via ReturnRequest (no double subtraction!)
+  const cancelledAndRefundedOrderId = new mongoose.Types.ObjectId();
+  await ToBeShipped.create({
+    orderId: cancelledAndRefundedOrderId,
+    orderNumber: 'OID-CANCEL-REFUNDED',
+    user: customer._id,
+    customerName: 'Shopper',
+    email: 'shopper@example.com',
+    mobileNumber: '0771234567',
+    address: '123 Street',
+    city: 'Colombo',
+    postalCode: '00100',
+    paymentMethod: 'bank_transfer',
+    paymentStatus: 'completed',
+    isPaid: true,
+    paidAt: paidInside,
+    totalPrice: 2500,
+    status: 'cancelled',
+    placedAt: placedInside,
+    cancelledAt: paidInside,
+    refundRequired: true,
+    refundRequiredAt: paidInside,
+    orderItems: [{ name: 'Phone A', product: productA._id, quantity: 1, price: 2500 }],
+    createdAt: placedInside,
+  });
+  await ReturnRequest.create({
+    orderId: cancelledAndRefundedOrderId,
+    orderType: 'ToBeShipped',
+    user: customer._id,
+    orderNumber: 'OID-CANCEL-REFUNDED',
+    items: [{ product: productA._id, name: 'Phone A', quantity: 1, price: 2500 }],
+    reason: 'other',
+    status: 'refunded',
+    totalRefundAmount: 2500,
+    createdAt: placedInside,
+  });
+
+  // 3. Delivered COD order NOT YET paid (historical uncollected delivered order)
+  // Also omit placedAt & paidAt on a legacy shipment to verify missing-field flags without date fabrication
+  await ToBeShipped.create({
+    orderId: new mongoose.Types.ObjectId(),
+    orderNumber: 'OID-COD-UNPAID-DELIVERED',
+    user: customer._id,
+    customerName: 'Shopper',
+    email: 'shopper@example.com',
+    mobileNumber: '0771234567',
+    address: '123 Street',
+    city: 'Colombo',
+    postalCode: '00100',
+    paymentMethod: 'cod',
+    paymentStatus: 'pending',
+    isPaid: false,
+    totalPrice: 3000,
+    status: 'delivered',
+    deliveredAt: paidInside,
+    orderItems: [{ name: 'Phone A', product: productA._id, quantity: 1, price: 3000 }],
+    createdAt: placedInside,
+  });
+
+  // 4. COD order delivered AND paid
+  await ToBeShipped.create({
+    orderId: new mongoose.Types.ObjectId(),
+    orderNumber: 'OID-COD-PAID-DELIVERED',
+    user: customer._id,
+    customerName: 'Shopper',
+    email: 'shopper@example.com',
+    mobileNumber: '0771234567',
+    address: '123 Street',
+    city: 'Colombo',
+    postalCode: '00100',
+    paymentMethod: 'cod',
+    paymentStatus: 'completed',
+    isPaid: true,
+    paidAt: paidInside,
+    totalPrice: 5000,
+    status: 'delivered',
+    placedAt: placedInside,
+    deliveredAt: paidInside,
+    orderItems: [{ name: 'Phone A', product: productA._id, quantity: 1, price: 5000 }],
+    createdAt: placedInside,
+  });
+
+  // 5. Historical paid order WITHOUT paidAt timestamp, plus overdue bank transfer pending order
+  await Order.create({
+    orderNumber: 'OID-HIST-PAID-NODATE',
+    user: customer._id,
+    orderItems: [{ product: productA._id, quantity: 1, price: 1500 }],
+    shippingAddress: address,
+    paymentMethod: 'bank_transfer',
+    totalPrice: 1500,
+    status: 'pending',
+    paymentStatus: 'completed',
+    isPaid: true,
+    createdAt: placedInside,
+  });
+  await Order.create({
+    orderNumber: 'OID-OVERDUE-BANK',
+    user: customer._id,
+    orderItems: [{ product: productA._id, quantity: 1, price: 1200 }],
+    shippingAddress: address,
+    paymentMethod: 'bank_transfer',
+    totalPrice: 1200,
+    status: 'pending',
+    paymentStatus: 'pending',
+    verificationOverdue: true,
+    verificationOverdueAt: now,
+    createdAt: placedInside,
+  });
+
+  // 6. Prior-window order paid IN THIS WINDOW (must show in paymentDateSummary but NOT placement-window placedRevenue)
+  await ToBeShipped.create({
+    orderId: new mongoose.Types.ObjectId(),
+    orderNumber: 'OID-PRIOR-PLACED-NOW-PAID',
+    user: customer._id,
+    customerName: 'Shopper',
+    email: 'shopper@example.com',
+    mobileNumber: '0771234567',
+    address: '123 Street',
+    city: 'Colombo',
+    postalCode: '00100',
+    paymentMethod: 'cod',
+    paymentStatus: 'completed',
+    isPaid: true,
+    paidAt: paidInside,
+    totalPrice: 2200,
+    status: 'delivered',
+    placedAt: priorPlacement,
+    createdAt: priorPlacement,
+    deliveredAt: paidInside,
+    orderItems: [{ name: 'Phone A', product: productA._id, quantity: 1, price: 2200 }],
+  });
+
+  // 7. Failed delivery COD order placed in window
+  await ToBeShipped.create({
+    orderId: new mongoose.Types.ObjectId(),
+    orderNumber: 'OID-RTO-COD',
+    user: customer._id,
+    customerName: 'Shopper',
+    email: 'shopper@example.com',
+    mobileNumber: '0771234567',
+    address: '123 Street',
+    city: 'Colombo',
+    postalCode: '00100',
+    paymentMethod: 'cod',
+    paymentStatus: 'pending',
+    isPaid: false,
+    totalPrice: 1800,
+    status: 'failed_delivery',
+    placedAt: placedInside,
+    failedDeliveryAt: paidInside,
+    orderItems: [{ name: 'Phone A', product: productA._id, quantity: 1, price: 1800 }],
+    createdAt: placedInside,
+  });
+
+  const data = await getStoreAnalytics('7d', now);
+  // Placement window includes #1..#5 and #7 (excludes #6 placed 45 days ago)
+  // Total placed: 4000 + 2500 + 3000 + 5000 + 1500 + 1200 + 1800 = 19000
+  assert.equal(data.summary.totalPlacedOrderValue, 19000);
+  // Active (excludes cancelled #1 4000, #2 2500, failed_delivery #7 1800): 3000 + 5000 + 1500 + 1200 = 10700
+  assert.equal(data.summary.activeOrderValue, 10700);
+  assert.equal(data.summary.placedRevenue, 10700);
+  // Accepted active (delivered #3 3000 + #4 5000): 8000
+  assert.equal(data.summary.acceptedOrderValue, 8000);
+  assert.equal(data.summary.deliveredOrderValue, 8000);
+  assert.equal(data.summary.uncollectedDeliveredRevenue, 3000);
+  // Collected payments in placement cohort INCLUDE cancelled prepaid (#1 4000 + #2 2500) + delivered paid (#4 5000) + paid pending (#5 1500) = 13000
+  assert.equal(data.summary.paidRevenue, 13000);
+  assert.equal(data.summary.collectedRevenue, 13000);
+  // Refunds required: #1 (4000) STILL needs refund; #2 (2500) already has ReturnRequest refunded so NOT double-counted!
+  assert.equal(data.summary.refundsRequiredAmount, 4000);
+  assert.equal(data.summary.refundsRequiredCount, 1);
+  // Actually issued refund: 2500 -> Net collected = 13000 - 2500 = 10500
+  assert.equal(data.summary.refundedAmount, 2500);
+  assert.equal(data.summary.netCollectedRevenue, 10500);
+  assert.equal(data.summary.placementCohortNetCollected, 10500);
+  assert.equal(data.summary.outstandingRefundsAmount, 4000);
+
+  // Payment-date summary captures cash collected in 7d window (#1 4000 + #2 2500 + #4 5000 + #6 2200 = 13700), minus recorded refunds (2500) = 11200
+  assert.equal(data.paymentDateSummary.collectedOrderCount, 4);
+  assert.equal(data.paymentDateSummary.collectedOnlineRevenue, 13700);
+  assert.equal(data.paymentDateSummary.recordedRefundsInWindow, 2500);
+  assert.equal(data.paymentDateSummary.recordedPeriodNetCollected, 11200);
+  assert.equal(data.refundDateSummary.refundedCount, 1);
+  assert.equal(data.refundDateSummary.refundedAmount, 2500);
+
+  // Historical reconciliation surfaces gaps and amounts without fabricating dates or auto-marking COD paid
+  assert.equal(data.historicalReconciliation.shipmentsMissingPlacedAt, 1);
+  assert.equal(data.historicalReconciliation.paidOrdersMissingPaidAt, 1);
+  assert.equal(data.historicalReconciliation.paidOrdersMissingPaidAtAmount, 1500);
+  assert.equal(data.historicalReconciliation.refundsMissingRefundedAt, 1);
+  assert.equal(data.historicalReconciliation.refundsMissingRefundedAtAmount, 2500);
+  assert.equal(data.historicalReconciliation.unpaidDeliveredOrders, 1);
+  assert.equal(data.historicalReconciliation.unpaidDeliveredAmount, 3000);
+  assert.equal(data.historicalReconciliation.overdueBankTransferOrders, 1);
+
+  assert.equal(data.onlineOrders.byStatus.cancelled, 2);
+  assert.equal(data.onlineOrders.byStatus.failed_delivery, 1);
+
+  // Recording a verified refund on the cancelled prepaid Rs. 4,000 order reduces outstanding refunds to 0 without double-subtraction
+  await ToBeShipped.updateOne(
+    { orderNumber: 'OID-CANCEL-UNREFUNDED' },
+    { $set: { refundStatus: 'issued', refundedAmount: 4000, refundedAt: paidInside, refundReference: 'BOC-REF-4000' } }
+  );
+  const afterDirectRefund = await getStoreAnalytics('7d', now);
+  assert.equal(afterDirectRefund.summary.outstandingRefundsAmount, 0);
+  assert.equal(afterDirectRefund.summary.refundedAmount, 6500);
+  assert.equal(afterDirectRefund.summary.placementCohortNetCollected, 6500);
+  assert.equal(afterDirectRefund.paymentDateSummary.recordedRefundsInWindow, 6500);
+  assert.equal(afterDirectRefund.paymentDateSummary.recordedPeriodNetCollected, 7200);
+});

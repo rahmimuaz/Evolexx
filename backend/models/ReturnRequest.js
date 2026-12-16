@@ -54,6 +54,9 @@ const returnRequestSchema = mongoose.Schema(
       type: Number,
       default: 0,
     },
+    refundedAt: {
+      type: Date,
+    },
   },
   { timestamps: true }
 );

@@ -101,7 +101,8 @@ export const updateReturnStatus = asyncHandler(async (req, res) => {
     throw new Error(`Cannot change status from ${ret.status} to ${status}.`);
   }
 
-  const updated = await ReturnRequest.updateOne({ _id: ret._id, status: ret.status }, { $set: { status } });
+  const updateSet = status === 'refunded' ? { status, refundedAt: new Date() } : { status };
+  const updated = await ReturnRequest.updateOne({ _id: ret._id, status: ret.status }, { $set: updateSet });
   if (!updated.modifiedCount) return res.status(409).json({ message: 'Return changed; refresh and try again.' });
 
   const populated = await ReturnRequest.findById(ret._id)

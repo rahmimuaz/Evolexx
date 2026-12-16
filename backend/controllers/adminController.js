@@ -3,6 +3,7 @@ import { issueSession } from '../services/sessions.js';
 import { sendChallenge, verifyChallenge } from '../services/challenges.js';
 import { getAdminAnalyticsOverview, getGa4FullDashboard } from '../services/adminAnalytics.js';
 import { email as validateEmail, password as validatePassword, text, loginPassword } from '../utils/validation.js';
+import { getFulfillmentCapabilities } from '../utils/fulfillmentConfig.js';
 import Admin from '../models/Admin.js';
 
 /**
@@ -152,7 +153,8 @@ export const verifyToken = async (req, res) => {
         email: admin.email,
         username: admin.username,
         role: admin.role
-      }
+      },
+      fulfillmentCapabilities: getFulfillmentCapabilities(),
     });
   } catch (error) {
     console.error('Error verifying token:', error);
@@ -182,4 +184,8 @@ export const getAdminGa4Dashboard = async (req, res) => {
       message: error.statusCode ? error.message : 'Unable to load Google Analytics dashboard.',
     });
   }
+};
+
+export const getFulfillmentConfig = (req, res) => {
+  res.status(200).json(getFulfillmentCapabilities());
 };

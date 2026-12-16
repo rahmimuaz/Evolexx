@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import mongoose from 'mongoose';
 import MetaCapiEvent from '../models/MetaCapiEvent.js';
 import Order from '../models/Order.js';
+import ToBeShipped from '../models/ToBeShipped.js';
 import Product from '../models/Product.js';
 import User from '../models/userModel.js';
 import { createOrder } from '../controllers/orderController.js';
@@ -11,6 +12,7 @@ import {
   SUPPORTED_API_VERSIONS,
   buildPurchaseEvent,
   createMetaCapiService,
+  defaultIsOrderEligible,
   getCapiConfig,
   isAllowedTestOrder,
   normalizeEmail,
@@ -583,10 +585,11 @@ test('updateMarketingPreference persists User withdrawal and cancels pending Met
     return { _id: USER_ID, marketingConsent: updatedConsent };
   });
   t.mock.method(Order, 'find', () => ({ select: () => ({ lean: async () => [{ _id: ORDER_ID }] }) }));
+  t.mock.method(ToBeShipped, 'find', () => ({ select: () => ({ lean: async () => [{ orderId: '6975ca688bfcea629f5f52f9' }] }) }));
   t.mock.method(MetaCapiEvent, 'updateMany', async (filter, update) => {
     cancelledFilter = filter;
     cancelledUpdate = update;
-    return { modifiedCount: 1 };
+    return { modifiedCount: 2 };
   });
 
   const req = { user: { _id: USER_ID }, body: { status: 'denied' } };
@@ -598,7 +601,7 @@ test('updateMarketingPreference persists User withdrawal and cancels pending Met
   assert.equal(res.body.status, 'denied');
   assert.equal(updatedConsent.status, 'denied');
   assert.equal(cancelledFilter.status, 'pending');
-  assert.deepEqual(cancelledFilter.orderId.$in, [ORDER_ID]);
+  assert.deepEqual(cancelledFilter.orderId.$in, [ORDER_ID, '6975ca688bfcea629f5f52f9']);
   assert.equal(cancelledUpdate.$set.lastErrorCode, 'marketing_withdrawn');
 });
 
@@ -716,6 +719,11 @@ test('getMe exposes persisted marketingConsent and updateMarketingPreference sco
     orderQueryUserId = filter.user;
     return { select: () => ({ lean: async () => [] }) };
   });
+  let shipmentQueryUserId;
+  t.mock.method(ToBeShipped, 'find', (filter) => {
+    shipmentQueryUserId = filter.user;
+    return { select: () => ({ lean: async () => [] }) };
+  });
 
   const OTHER_USER_ID = '6975ca688bfcea629f5f52ff';
   const req = { user: { _id: USER_ID }, body: { status: 'denied', userId: OTHER_USER_ID } };
@@ -725,4 +733,15 @@ test('getMe exposes persisted marketingConsent and updateMarketingPreference sco
   assert.ifError(err);
   assert.equal(queriedUserId, USER_ID);
   assert.equal(orderQueryUserId, USER_ID);
+  assert.equal(shipmentQueryUserId, USER_ID);
+});
+
+test('defaultIsOrderEligible checks both Order and ToBeShipped collections', async (t) => {
+  t.mock.method(Order, 'exists', async (q) => (q._id === ORDER_ID ? null : { _id: q._id }));
+  t.mock.method(ToBeShipped, 'exists', async (q) => (q.status?.$nin?.includes('cancelled') ? { _id: 'tbs-1' } : null));
+  assert.equal(await defaultIsOrderEligible(ORDER_ID), true);
+
+  t.mock.method(Order, 'exists', async () => null);
+  t.mock.method(ToBeShipped, 'exists', async () => null);
+  assert.equal(await defaultIsOrderEligible(ORDER_ID), false);
 });

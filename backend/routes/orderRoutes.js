@@ -6,6 +6,7 @@ import {
   createOrder,
   updateOrderStatus,
   updatePaymentStatus,
+  recordOrderRefund,
   deleteOrder,
   getMyOrders,
   // getToBeShippedOrders, // <-- REMOVED: This function will no longer be used via this router
@@ -37,6 +38,9 @@ router.patch('/:id/status', protect, admin, updateOrderStatus);
 
 // Update payment status - Requires authentication and admin role
 router.patch('/:id/payment', protect, admin, updatePaymentStatus);
+
+// Record verified refund for declined prepaid order - Requires authentication and admin role
+router.patch('/:id/refund', protect, admin, recordOrderRefund);
 
 // Delete order - Requires authentication and admin role
 router.delete('/:id', protect, admin, deleteOrder);
