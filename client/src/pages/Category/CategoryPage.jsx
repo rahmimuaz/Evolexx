@@ -12,6 +12,8 @@ import {
   getLabelFromSlug, 
   isValidCategorySlug 
 } from '../../utils/categoryMap';
+import { getProductBadges } from '../../utils/productBadges';
+import '../../styles/product-badges.css';
 
 const API_BASE_URL = process.env.REACT_APP_API_BASE_URL;
 const PRODUCTS_PER_PAGE = 12;
@@ -265,6 +267,18 @@ const CategoryPage = () => {
               <Link to={`/product/${product.slug || product._id}`} onClick={() => analytics.event('select_item', { items: [itemFromProduct(product)], item_list_id: 'category' })} className="product-card" key={product._id}>
                 <img {...responsiveImage(imageUrl, { priority: index === 0 })} alt={product.name} />
                 <div className="product-card-content">
+                  {(() => {
+                    const badges = getProductBadges(product, { max: 2 });
+                    return badges.length > 0 ? (
+                      <div className="product-badge-row" data-testid="product-badges">
+                        {badges.map((badge) => (
+                          <span key={badge.key} className={`product-badge product-badge--${badge.tone}`}>
+                            {badge.label}
+                          </span>
+                        ))}
+                      </div>
+                    ) : null;
+                  })()}
                   <h3 className="product-name">{product.name}</h3>
                   <p className="product-description">{product.description}</p>
                   <div className="star-rating">

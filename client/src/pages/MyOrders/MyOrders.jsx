@@ -127,15 +127,33 @@ const MyOrders = () => {
     });
   };
 
+  const RETURNED_DISPLAY_STATUSES = ['approved', 'awaiting_return', 'received', 'inspected', 'refund_required', 'refunded', 'completed'];
+  const ACTIVE_RETURN_STATUSES = ['pending', ...RETURNED_DISPLAY_STATUSES];
+
+  const getReturnLifecycleLabel = (status) => {
+    const labels = {
+      pending: 'Return Requested',
+      approved: 'Return Approved',
+      rejected: 'Return Rejected',
+      awaiting_return: 'Awaiting Return',
+      received: 'Return Received',
+      inspected: 'Return Inspected',
+      refund_required: 'Refund Required',
+      refunded: 'Refund Issued',
+      completed: 'Return Completed',
+    };
+    return labels[status] || String(status || 'Pending').replace(/_/g, ' ');
+  };
+
   const getStatusColor = (status, order) => {
     const ret = order && getReturnForOrder(order._id, order.type);
-    const returned = Boolean(ret && ['approved', 'received', 'refunded'].includes(ret.status));
+    const returned = Boolean(ret && RETURNED_DISPLAY_STATUSES.includes(ret.status));
     return getCustomerOrderStatusMeta(status, { returned }).dotColor;
   };
 
   const getStatusLabel = (status, order) => {
     const ret = order && getReturnForOrder(order._id, order.type);
-    const returned = Boolean(ret && ['approved', 'received', 'refunded'].includes(ret.status));
+    const returned = Boolean(ret && RETURNED_DISPLAY_STATUSES.includes(ret.status));
     return getCustomerOrderStatusMeta(status, { returned }).label;
   };
 
@@ -171,7 +189,7 @@ const MyOrders = () => {
   const getOrderTrackingStatus = (order) => {
     if (!order) return 'Select an order to track';
     const ret = getReturnForOrder(order._id, order.type);
-    const returned = Boolean(ret && ['approved', 'received', 'refunded'].includes(ret.status));
+    const returned = Boolean(ret && RETURNED_DISPLAY_STATUSES.includes(ret.status));
     return getCustomerTrackingHeadline(order, { returned });
   };
 
@@ -183,7 +201,7 @@ const MyOrders = () => {
     const id = orderId?.toString?.() || orderId;
     return existingReturns.some((r) => {
       const rid = (orderType === 'Order' ? r.orderId : r.toBeShippedId)?.toString?.();
-      return rid === id && ['pending', 'approved', 'received', 'refunded'].includes(r.status);
+      return rid === id && ACTIVE_RETURN_STATUSES.includes(r.status);
     });
   };
 
@@ -453,7 +471,7 @@ const MyOrders = () => {
 
                 {(() => {
                   const ret = getReturnForOrder(selectedOrderDetails._id, selectedOrderDetails.type);
-                  const returned = Boolean(ret && ['approved', 'received', 'refunded'].includes(ret.status));
+                  const returned = Boolean(ret && RETURNED_DISPLAY_STATUSES.includes(ret.status));
                   const statusMeta = getCustomerOrderStatusMeta(selectedOrderDetails.status, { returned });
                   const payMeta = getCustomerPaymentStatusMeta(selectedOrderDetails);
                   const reasonText = getCustomerReasonText(selectedOrderDetails);
@@ -472,6 +490,36 @@ const MyOrders = () => {
                           {payMeta.label}
                         </span>
                       </div>
+                      {ret && (
+                        <div className="sidebar-status-row" data-testid="sidebar-return-status">
+                          <span>Return Status</span>
+                          <span className="sidebar-payment-pill">
+                            {getReturnLifecycleLabel(ret.status)}
+                          </span>
+                        </div>
+                      )}
+                      {ret && (ret.status === 'refund_required' || (ret.refundRequired && ret.refundStatus !== 'issued')) && (
+                        <div className="sidebar-refund-box required" data-testid="sidebar-return-refund-notice">
+                          <strong>
+                            Return Refund Pending
+                            {Number(ret.eligibleRefundAmount || ret.refundAmount) > 0
+                              ? `: Rs. ${Number(ret.eligibleRefundAmount || ret.refundAmount).toLocaleString('en-LK', { minimumFractionDigits: 2 })}`
+                              : ''}
+                          </strong>
+                          <p>Your returned items have been inspected and a refund is being processed.</p>
+                        </div>
+                      )}
+                      {ret && (ret.status === 'refunded' || ret.refundStatus === 'issued') && (
+                        <div className="sidebar-refund-box issued" data-testid="sidebar-return-refund-notice">
+                          <strong>
+                            Return Refund Issued
+                            {Number(ret.refundedAmount || ret.refundAmount) > 0
+                              ? `: Rs. ${Number(ret.refundedAmount || ret.refundAmount).toLocaleString('en-LK', { minimumFractionDigits: 2 })}`
+                              : ''}
+                          </strong>
+                          <p>Your return refund has been recorded.</p>
+                        </div>
+                      )}
                       {reasonText && (
                         <div className="sidebar-reason-box">
                           <strong>Status Note:</strong> {reasonText}

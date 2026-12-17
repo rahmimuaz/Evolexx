@@ -1,0 +1,166 @@
+.product-badge-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.product-badge-row--detail {
+  margin-bottom: 10px;
+}
+
+.product-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.4;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+
+.product-badge--sale {
+  background-color: #fef2f2;
+  color: #b91c1c;
+  border: 1px solid #fecaca;
+}
+
+.product-badge--warning {
+  background-color: #fffbeb;
+  color: #b45309;
+  border: 1px solid #fde68a;
+}
+
+.product-badge--muted {
+  background-color: #f3f4f6;
+  color: #4b5563;
+  border: 1px solid #d1d5db;
+}
+
+.product-badge--accent {
+  background-color: #eef2ff;
+  color: #3730a3;
+  border: 1px solid #c7d2fe;
+}
+
+.product-badge--info {
+  background-color: #eff6ff;
+  color: #1d4ed8;
+  border: 1px solid #bfdbfe;
+}
+
+.product-badge--fresh {
+  background-color: #ecfdf5;
+  color: #047857;
+  border: 1px solid #a7f3d0;
+}
+
+.pd-contact-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.pd-contact-btn {
+  flex: 1 1 140px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 10px 14px;
+  border-radius: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+  transition: opacity 0.15s ease, background-color 0.15s ease;
+}
+
+.pd-contact-btn--call {
+  background-color: #f3f4f6;
+  color: #111827;
+  border: 1px solid #d1d5db;
+}
+
+.pd-contact-btn--call:hover {
+  background-color: #e5e7eb;
+}
+
+.pd-contact-btn--whatsapp {
+  background-color: #16a34a;
+  color: #ffffff;
+  border: 1px solid #15803d;
+}
+
+.pd-contact-btn--whatsapp:hover {
+  background-color: #15803d;
+}
+
+.pd-restock-box {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background-color: #f9fafb;
+  border: 1px solid #e5e7eb;
+}
+
+.pd-restock-title {
+  margin: 0 0 4px;
+  font-size: 14px;
+  font-weight: 700;
+  color: #111827;
+}
+
+.pd-restock-subtitle {
+  margin: 0 0 10px;
+  font-size: 12px;
+  color: #4b5563;
+}
+
+.pd-restock-row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.pd-restock-input {
+  flex: 1 1 180px;
+  padding: 9px 12px;
+  border: 1px solid #d1d5db;
+  border-radius: 8px;
+  font-size: 14px;
+  background-color: #ffffff;
+}
+
+.pd-restock-btn {
+  padding: 9px 16px;
+  border: none;
+  border-radius: 8px;
+  background-color: #111827;
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.pd-restock-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.pd-restock-msg {
+  margin: 8px 0 0;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.pd-restock-msg--success {
+  color: #047857;
+}
+
+.pd-restock-msg--error {
+  color: #b91c1c;
+}

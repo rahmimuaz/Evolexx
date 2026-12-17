@@ -42,13 +42,14 @@ const InvoiceView = () => {
       const pageWidth = doc.internal.pageSize.width;
       const margin = 15;
 
+      const isVoided = invoice.isVoided === true || invoice.status === 'voided';
       // Header
       doc.setFillColor(15, 23, 42);
       doc.rect(0, 0, pageWidth, 40, 'F');
       doc.setTextColor(255, 255, 255);
       doc.setFontSize(20);
       doc.setFont('helvetica', 'bold');
-      doc.text('INVOICE', pageWidth / 2, 20, { align: 'center' });
+      doc.text(isVoided ? 'INVOICE (VOIDED)' : 'INVOICE', pageWidth / 2, 20, { align: 'center' });
       doc.setFontSize(12);
       doc.text(`Invoice #: ${invoice.invoiceNumber}`, pageWidth / 2, 30, { align: 'center' });
 
@@ -165,17 +166,48 @@ const InvoiceView = () => {
     return null;
   }
 
+  const isVoided = invoice.isVoided === true || invoice.status === 'voided';
+  const paymentStatusLabel = invoice.paymentStatus
+    ? String(invoice.paymentStatus).replace(/_/g, ' ').toUpperCase()
+    : 'PAID';
+  const hasCollectedAmount = Number.isFinite(Number(invoice.collectedAmount));
+  const hasOutstandingAmount = Number.isFinite(Number(invoice.outstandingAmount)) && Number(invoice.outstandingAmount) > 0;
+  const hasRefundIssued = invoice.refundStatus === 'issued' || Number(invoice.refundedAmount) > 0;
+
   return (
     <div className="invoice-view-container">
       <div className="invoice-header">
         <div className="invoice-header-content">
-          <h1>INVOICE</h1>
+          <h1>{isVoided ? 'INVOICE (VOIDED)' : 'INVOICE'}</h1>
           <p className="invoice-number">Invoice #: {invoice.invoiceNumber}</p>
         </div>
         <button className="btn-download" onClick={downloadPDF}>
           <FaDownload /> Download PDF
         </button>
       </div>
+
+      {isVoided && (
+        <div
+          className="invoice-voided-banner"
+          data-testid="invoice-voided-banner"
+          style={{
+            backgroundColor: '#fef2f2',
+            border: '1px solid #fecaca',
+            color: '#991b1b',
+            padding: '12px 16px',
+            borderRadius: '8px',
+            marginBottom: '16px',
+            fontWeight: 600,
+          }}
+        >
+          Status: VOIDED — This invoice has been voided and is no longer an active sale.
+          {invoice.voidedAt && (
+            <span style={{ display: 'block', fontWeight: 400, fontSize: '0.9rem', marginTop: '4px' }}>
+              Voided on {new Date(invoice.voidedAt).toLocaleDateString()}
+            </span>
+          )}
+        </div>
+      )}
 
       <div className="invoice-body">
         <div className="invoice-section">
@@ -247,6 +279,19 @@ const InvoiceView = () => {
 
         <div className="invoice-section invoice-footer">
           <p><strong>Payment Method:</strong> {invoice.paymentMethod.toUpperCase()}</p>
+          <p><strong>Payment Status:</strong> {paymentStatusLabel}</p>
+          {hasCollectedAmount && (
+            <p><strong>Collected Amount:</strong> Rs. {Number(invoice.collectedAmount).toLocaleString()}</p>
+          )}
+          {hasOutstandingAmount && (
+            <p><strong>Outstanding Balance:</strong> Rs. {Number(invoice.outstandingAmount).toLocaleString()}</p>
+          )}
+          {hasRefundIssued && (
+            <p data-testid="invoice-refund-status">
+              <strong>Refund Status:</strong> Issued
+              {Number(invoice.refundedAmount) > 0 ? ` (Rs. ${Number(invoice.refundedAmount).toLocaleString()})` : ''}
+            </p>
+          )}
           <p><strong>Date:</strong> {new Date(invoice.saleDate).toLocaleDateString()}</p>
           {invoice.notes && (
             <p><strong>Notes:</strong> {invoice.notes}</p>

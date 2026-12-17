@@ -13,7 +13,9 @@ import Modal from '../../components/Modal/Modal';
 import Login from '../../pages/Login/Login';
 import Register from '../../pages/Login/Register';
 import ReactMarkdown from 'react-markdown';
-import { FaShieldAlt, FaTruck, FaUndo, FaHeart, FaRegHeart, FaCheck, FaStar, FaRegStar, FaPlus, FaMinus, FaChevronLeft, FaChevronRight } from 'react-icons/fa';
+import { FaShieldAlt, FaTruck, FaUndo, FaHeart, FaRegHeart, FaCheck, FaStar, FaRegStar, FaPlus, FaMinus, FaChevronLeft, FaChevronRight, FaPhoneAlt, FaWhatsapp } from 'react-icons/fa';
+import { getProductBadges } from '../../utils/productBadges';
+import '../../styles/product-badges.css';
 
 const ProductDetail = () => {
   const { slug, id } = useParams();
@@ -51,6 +53,77 @@ const ProductDetail = () => {
   const [loginModalOpen, setLoginModalOpen] = useState(false);
   const [registerModalOpen, setRegisterModalOpen] = useState(false);
   const [imagePreviewOpen, setImagePreviewOpen] = useState(false);
+  const [restockEmail, setRestockEmail] = useState('');
+  const [restockSubmitting, setRestockSubmitting] = useState(false);
+  const [restockFeedback, setRestockFeedback] = useState(null);
+  const [restockCanCancel, setRestockCanCancel] = useState(false);
+
+  useEffect(() => {
+    if (user?.email && !restockEmail) {
+      setRestockEmail(user.email);
+    }
+  }, [user, restockEmail]);
+
+  useEffect(() => {
+    setRestockFeedback(null);
+    setRestockCanCancel(false);
+  }, [selectedVariation?._id, product?._id]);
+
+  const handleRestockSubmit = async (e) => {
+    e.preventDefault();
+    const cleaned = restockEmail.trim().toLowerCase();
+    if (!cleaned || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(cleaned)) {
+      setRestockFeedback({ type: 'error', message: 'Please enter a valid email address.' });
+      return;
+    }
+    setRestockSubmitting(true);
+    setRestockFeedback(null);
+    setRestockCanCancel(false);
+    try {
+      const { data } = await axios.post(`${API_BASE_URL}/api/restock-requests`, {
+        productId: product._id,
+        variationId: selectedVariation?._id || null,
+        email: cleaned,
+      });
+      if (user) {
+        setRestockCanCancel(true);
+      }
+      setRestockFeedback({
+        type: 'success',
+        message: data?.message || 'You will be notified by email when this item is back in stock.',
+      });
+    } catch (err) {
+      setRestockFeedback({
+        type: 'error',
+        message: err.response?.data?.message || 'Unable to submit restock request.',
+      });
+    } finally {
+      setRestockSubmitting(false);
+    }
+  };
+
+  const handleCustomerRestockCancel = async () => {
+    if (!user || !product?._id) return;
+    setRestockSubmitting(true);
+    try {
+      const { data } = await axios.post(`${API_BASE_URL}/api/restock-requests/cancel`, {
+        productId: product._id,
+        variationId: selectedVariation?._id || null,
+      });
+      setRestockCanCancel(false);
+      setRestockFeedback({
+        type: 'success',
+        message: data?.message || 'Your restock notification request has been cancelled.',
+      });
+    } catch (err) {
+      setRestockFeedback({
+        type: 'error',
+        message: err.response?.data?.message || 'Unable to cancel restock request.',
+      });
+    } finally {
+      setRestockSubmitting(false);
+    }
+  };
 
   const API_BASE_URL = process.env.REACT_APP_API_BASE_URL;
 
@@ -1289,6 +1362,18 @@ const ProductDetail = () => {
         {/* Product Info */}
         <div className="pd-info">
           {product.details?.brand && <p className="pd-brand">{product.details.brand}</p>}
+          {(() => {
+            const badges = getProductBadges(product, { selectedVariation, max: 3 });
+            return badges.length > 0 ? (
+              <div className="product-badge-row product-badge-row--detail" data-testid="pd-product-badges">
+                {badges.map((badge) => (
+                  <span key={badge.key} className={`product-badge product-badge--${badge.tone}`}>
+                    {badge.label}
+                  </span>
+                ))}
+              </div>
+            ) : null;
+          })()}
           <h1 className="pd-title">{product.name}</h1>
           
           <div className="pd-price-row">
@@ -1613,22 +1698,123 @@ const ProductDetail = () => {
           )}
 
           {/* Add to Cart & Buy Now */}
-          <div className="pd-actions">
-            <button 
-              className="pd-add-cart-btn" 
-              onClick={handleAddToCart}
-              disabled={authLoading}
-            >
-              ADD TO CART
-            </button>
-            <button 
-              className="pd-buy-now-btn" 
-              onClick={handleBuyNow}
-              disabled={authLoading}
-            >
-              BUY NOW
-            </button>
-          </div>
+          {(() => {
+            const isProductActive = product?.isActive !== false && product?.isArchived !== true;
+            const isVariationActive = !selectedVariation || selectedVariation.isActive !== false;
+            const isPurchaseUnavailable = !isProductActive || !isVariationActive || getCurrentStock() <= 0;
+            const hasActiveVariations = Boolean(
+              product?.hasVariations &&
+              Array.isArray(product?.variations) &&
+              product.variations.some((v) => v && v.isActive !== false)
+            );
+            const showRestockPrompt =
+              isProductActive &&
+              isVariationActive &&
+              ((hasActiveVariations && selectedVariation && Number(selectedVariation.stock || 0) <= 0) ||
+                (!hasActiveVariations && getCurrentStock() <= 0));
+            const whatsappNumber = process.env.REACT_APP_WHATSAPP_NUMBER || '94756031924';
+            const productUrl = typeof window !== 'undefined'
+              ? window.location.href
+              : `https://www.evolexx.lk/product/${product?.slug || product?._id || ''}`;
+            const whatsappMessage = encodeURIComponent(
+              `Hi EVOLEXX, I would like to inquire about ${product?.name || 'this product'}: ${productUrl}`
+            );
+
+            return (
+              <>
+                <div className="pd-actions">
+                  <button
+                    className="pd-add-cart-btn"
+                    onClick={handleAddToCart}
+                    disabled={authLoading || isPurchaseUnavailable}
+                  >
+                    ADD TO CART
+                  </button>
+                  <button
+                    className="pd-buy-now-btn"
+                    onClick={handleBuyNow}
+                    disabled={authLoading || isPurchaseUnavailable}
+                  >
+                    BUY NOW
+                  </button>
+                </div>
+
+                {showRestockPrompt && (
+                  <form className="pd-restock-box" onSubmit={handleRestockSubmit} data-testid="pd-restock-form" noValidate>
+                    <p className="pd-restock-title">Notify Me When Available</p>
+                    <p className="pd-restock-subtitle">
+                      Enter your email to receive a one-time alert when this item is restocked.
+                    </p>
+                    <div className="pd-restock-row">
+                      <input
+                        type="email"
+                        className="pd-restock-input"
+                        placeholder="you@example.com"
+                        value={restockEmail}
+                        onChange={(e) => setRestockEmail(e.target.value)}
+                        aria-label="Email for restock notification"
+                        required
+                      />
+                      <button
+                        type="submit"
+                        className="pd-restock-btn"
+                        disabled={restockSubmitting}
+                      >
+                        {restockSubmitting ? 'Submitting...' : 'Notify Me'}
+                      </button>
+                    </div>
+                    {restockFeedback && (
+                      <p
+                        className={`pd-restock-msg pd-restock-msg--${restockFeedback.type}`}
+                        data-testid="pd-restock-feedback"
+                      >
+                        {restockFeedback.message}
+                        {restockCanCancel && user && (
+                          <button
+                            type="button"
+                            onClick={handleCustomerRestockCancel}
+                            disabled={restockSubmitting}
+                            data-testid="pd-restock-cancel"
+                            style={{
+                              marginLeft: '10px',
+                              background: 'none',
+                              border: 'none',
+                              color: '#111827',
+                              textDecoration: 'underline',
+                              cursor: 'pointer',
+                              fontSize: '12px',
+                              fontWeight: 600,
+                            }}
+                          >
+                            Cancel Request
+                          </button>
+                        )}
+                      </p>
+                    )}
+                  </form>
+                )}
+
+                <div className="pd-contact-actions" data-testid="pd-contact-actions">
+                  <a
+                    href="tel:+94756031924"
+                    className="pd-contact-btn pd-contact-btn--call"
+                    data-testid="pd-call-us"
+                  >
+                    <FaPhoneAlt /> Call Us
+                  </a>
+                  <a
+                    href={`https://wa.me/${whatsappNumber}?text=${whatsappMessage}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="pd-contact-btn pd-contact-btn--whatsapp"
+                    data-testid="pd-whatsapp-inquiry"
+                  >
+                    <FaWhatsapp /> WhatsApp Inquiry
+                  </a>
+                </div>
+              </>
+            );
+          })()}
           
           {/* Button Action Warning Message */}
           {buttonWarning && (

@@ -9,6 +9,8 @@ import HeroVideo from '../../components/Media/HeroVideo';
 import { responsiveImage } from '../../utils/responsiveImage';
 import Footer from '../../components/Footer/Footer';
 import WhatsAppButton from '../../components/WhatsAppButton/WhatsAppButton';
+import { getProductBadges } from '../../utils/productBadges';
+import '../../styles/product-badges.css';
 
 
 const API_BASE_URL = '';
@@ -623,6 +625,18 @@ const Homepage = () => {
                 <Link to={`/product/${product.slug || product._id}`} className="product-card" key={product._id} onClick={() => analytics.event('select_item', { items: [itemFromProduct(product)], item_list_id: 'catalog' })}>
                   <img {...responsiveImage(imageUrl)} alt={product.name} />
                   <div className="product-card-content">
+                    {(() => {
+                      const badges = getProductBadges(product, { max: 2 });
+                      return badges.length > 0 ? (
+                        <div className="product-badge-row" data-testid="product-badges">
+                          {badges.map((badge) => (
+                            <span key={badge.key} className={`product-badge product-badge--${badge.tone}`}>
+                              {badge.label}
+                            </span>
+                          ))}
+                        </div>
+                      ) : null;
+                    })()}
                     <h3 className="product-name">{product.name}</h3>
                     <p className="product-description">{product.description}</p>
                    <div className="star-rating">
