@@ -78,26 +78,38 @@ const AdminDashboard = () => {
   }, [fetchDashboardData, range]);
 
   const summary = analytics?.summary || {};
+  const inventory = analytics?.inventory || {};
   const online = analytics?.onlineOrders || {};
   const byStatus = online.byStatus || {};
   const onlineByMethod = online.byPaymentMethod || {};
-  const localByMethod = analytics?.localSales?.byPaymentMethod || {};
+  const localSales = analytics?.localSales || {};
+  const localByMethod = localSales.byPaymentMethod || {};
+  const localByPaymentStatus = localSales.byPaymentStatus || {};
   const returns = analytics?.returns || {};
+  const placementCohortSummary = analytics?.placementCohortSummary || null;
+  const cashMovementSummary = analytics?.cashMovementSummary || null;
   const paymentDateSummary = analytics?.paymentDateSummary || null;
   const historicalReconciliation = analytics?.historicalReconciliation || null;
+  const metricDefinitions = analytics?.metricDefinitions || {};
   const dailySeries = Array.isArray(analytics?.dailySeries) ? analytics.dailySeries : [];
   const topProducts = Array.isArray(analytics?.topProducts) ? analytics.topProducts : [];
   const ga4 = analytics?.ga4 || null;
 
   const activeOrderValue = summary.activeOrderValue ?? summary.placedRevenue ?? 0;
-  const placementNetCollected = summary.placementCohortNetCollected ?? summary.netCollectedRevenue ?? 0;
+  const placementNetCollected =
+    placementCohortSummary?.netCollectedRevenue ??
+    summary.placementCohortNetCollected ??
+    summary.netCollectedRevenue ??
+    0;
   const outstandingRefundsAmount = summary.outstandingRefundsAmount ?? summary.refundsRequiredAmount ?? 0;
   const hasReconciliationGaps = historicalReconciliation && (
     (historicalReconciliation.paidOrdersMissingPaidAt || 0) > 0 ||
     (historicalReconciliation.refundsMissingRefundedAt || 0) > 0 ||
     (historicalReconciliation.shipmentsMissingPlacedAt || 0) > 0 ||
     (historicalReconciliation.unpaidDeliveredOrders || 0) > 0 ||
-    (historicalReconciliation.overdueBankTransferOrders || 0) > 0
+    (historicalReconciliation.overdueBankTransferOrders || 0) > 0 ||
+    (historicalReconciliation.localSalesMissingCollectedAmount || 0) > 0 ||
+    (historicalReconciliation.localSalesMissingSaleDate || 0) > 0
   );
   const shoppingSteps = [
     { key: 'view_item', label: 'Product views', description: 'A product page was opened' },
@@ -186,19 +198,21 @@ const AdminDashboard = () => {
           </div>
           <div className="stat-card-value">{formatLkr(placementNetCollected)}</div>
           <div className="stat-card-change positive">
-            Paid ({formatLkr(summary.collectedRevenue ?? summary.paidRevenue)}) + POS − issued refunds
+            Verified collected minus issued refunds (cash collections, not profit)
           </div>
         </div>
 
-        {paymentDateSummary && (
+        {(cashMovementSummary || paymentDateSummary) && (
           <div className="stat-card">
             <div className="stat-card-header">
-              <div className="stat-card-title">Recorded Period Cash Flow</div>
+              <div className="stat-card-title">Cash-Movement Period Net</div>
               <div className="stat-card-icon"><FontAwesomeIcon icon={faCheckCircle} /></div>
             </div>
-            <div className="stat-card-value">{formatLkr(paymentDateSummary.recordedPeriodNetCollected)}</div>
+            <div className="stat-card-value">
+              {formatLkr(cashMovementSummary?.netCashCollectedInWindow ?? paymentDateSummary?.recordedPeriodNetCollected)}
+            </div>
             <div className="stat-card-change">
-              Paid in period: {formatLkr(paymentDateSummary.collectedOnlineRevenue)} − refunds {formatLkr(paymentDateSummary.recordedRefundsInWindow)}
+              Collected in period: {formatLkr(cashMovementSummary?.totalCashCollectedInWindow ?? paymentDateSummary?.totalCollectedInWindow)} − refunds {formatLkr(cashMovementSummary?.refundsIssuedInWindowAmount ?? paymentDateSummary?.recordedRefundsInWindow)}
             </div>
           </div>
         )}
@@ -209,26 +223,30 @@ const AdminDashboard = () => {
             <div className="stat-card-icon"><FontAwesomeIcon icon={faStore} /></div>
           </div>
           <div className="stat-card-value">{formatLkr(summary.localRevenue)}</div>
-          <div className="stat-card-change">{formatNumber(summary.localSales)} invoices</div>
+          <div className="stat-card-change">
+            {formatNumber(summary.localSales)} active · Collected {formatLkr(summary.collectedLocalRevenue)} · Voided {formatNumber(localSales.voidedCount || 0)}
+          </div>
         </div>
 
         <div className="stat-card" onClick={() => navigate('/OrderList')} style={{ cursor: 'pointer' }}>
           <div className="stat-card-header">
-            <div className="stat-card-title">Pending Orders</div>
+            <div className="stat-card-title">Pending &amp; Unverified Orders</div>
             <div className="stat-card-icon"><FontAwesomeIcon icon={faClock} /></div>
           </div>
           <div className="stat-card-value">{formatNumber(byStatus.pending)}</div>
-          <div className="stat-card-change">Delivered: {formatNumber(byStatus.delivered)} ({formatLkr(summary.deliveredRevenue)})</div>
+          <div className="stat-card-change">
+            Unverified Bank Transfer: {formatNumber(online.unverifiedBankTransferCount ?? summary.unverifiedBankTransferCount ?? 0)} ({formatLkr(online.unverifiedBankTransferAmount ?? summary.unverifiedBankTransferAmount ?? 0)})
+          </div>
         </div>
 
         <div className="stat-card" onClick={() => navigate('/admin/delivered?filter=unpaid')} style={{ cursor: 'pointer' }}>
           <div className="stat-card-header">
-            <div className="stat-card-title">Uncollected Delivered COD</div>
+            <div className="stat-card-title">Outstanding COD</div>
             <div className="stat-card-icon"><FontAwesomeIcon icon={faExclamationTriangle} /></div>
           </div>
-          <div className="stat-card-value">{formatLkr(summary.uncollectedDeliveredRevenue)}</div>
+          <div className="stat-card-value">{formatLkr(online.outstandingCodAmount ?? summary.outstandingCodAmount ?? summary.uncollectedDeliveredRevenue)}</div>
           <div className="stat-card-change negative">
-            {formatNumber(historicalReconciliation?.unpaidDeliveredOrders || 0)} delivered orders awaiting COD cash
+            Delivered unpaid: {formatNumber(historicalReconciliation?.unpaidDeliveredOrders || 0)} ({formatLkr(summary.uncollectedDeliveredRevenue)})
           </div>
         </div>
 
@@ -286,6 +304,16 @@ const AdminDashboard = () => {
                     • {formatNumber(historicalReconciliation.shipmentsMissingPlacedAt)} historical shipment(s) missing original <code>placedAt</code> timestamp.
                   </span>
                 )}
+                {(historicalReconciliation.localSalesMissingCollectedAmount || 0) > 0 && (
+                  <span>
+                    • {formatNumber(historicalReconciliation.localSalesMissingCollectedAmount)} legacy POS sale(s) missing explicit <code>collectedAmount</code> ({formatLkr(historicalReconciliation.localSalesMissingCollectedValue)}).
+                  </span>
+                )}
+                {(historicalReconciliation.localSalesMissingSaleDate || 0) > 0 && (
+                  <span>
+                    • {formatNumber(historicalReconciliation.localSalesMissingSaleDate)} POS sale(s) missing explicit <code>saleDate</code>.
+                  </span>
+                )}
               </div>
             </div>
             <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
@@ -296,24 +324,60 @@ const AdminDashboard = () => {
         </div>
       )}
 
+      {metricDefinitions?.netCollectedDefinition && (
+        <div className="admin-card" style={{ marginTop: '1rem', background: '#f8fafc' }}>
+          <div style={{ fontSize: '0.82rem', color: '#475569' }}>
+            <strong>Cash Basis Note:</strong> {metricDefinitions.netCollectedDefinition}
+          </div>
+        </div>
+      )}
+
+      {/* Local POS Payment Status Breakdown */}
+      {(localByPaymentStatus.paid || localByPaymentStatus.partial || localByPaymentStatus.unpaid) && (
+        <div className="stats-grid" style={{ marginTop: '1rem' }}>
+          <div className="stat-card">
+            <div className="stat-card-header">
+              <div className="stat-card-title">POS Paid Sales</div>
+            </div>
+            <div className="stat-card-value">{formatNumber(localByPaymentStatus.paid?.count)}</div>
+            <div className="stat-card-change">{formatLkr(localByPaymentStatus.paid?.collectedAmount)} collected</div>
+          </div>
+          <div className="stat-card">
+            <div className="stat-card-header">
+              <div className="stat-card-title">POS Partial / Unpaid</div>
+            </div>
+            <div className="stat-card-value">
+              {formatNumber((localByPaymentStatus.partial?.count || 0) + (localByPaymentStatus.unpaid?.count || 0))}
+            </div>
+            <div className="stat-card-change negative">
+              Outstanding POS balance: {formatLkr(summary.outstandingLocalAmount ?? localSales.outstandingAmount ?? 0)}
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Inventory & Customers Strip */}
       <div className="stats-grid" style={{ marginTop: '1rem' }}>
         <div className="stat-card" onClick={() => navigate('/Products')} style={{ cursor: 'pointer' }}>
           <div className="stat-card-header">
-            <div className="stat-card-title">Total Products</div>
+            <div className="stat-card-title">Inventory Catalog</div>
             <div className="stat-card-icon"><FontAwesomeIcon icon={faBox} /></div>
           </div>
-          <div className="stat-card-value">{formatNumber(summary.totalProducts)}</div>
-          <div className="stat-card-change positive">→ View catalog</div>
+          <div className="stat-card-value">{formatNumber(inventory.totalProducts ?? summary.totalProducts)}</div>
+          <div className="stat-card-change">
+            Active: {formatNumber(inventory.activeProducts ?? summary.activeProducts ?? 0)} · Inactive: {formatNumber(inventory.inactiveProducts ?? summary.inactiveProducts ?? 0)} · Archived: {formatNumber(inventory.archivedProducts ?? summary.archivedProducts ?? 0)}
+          </div>
         </div>
 
         <div className="stat-card" onClick={() => navigate('/admin/low-stock')} style={{ cursor: 'pointer' }}>
           <div className="stat-card-header">
-            <div className="stat-card-title">Low Stock</div>
+            <div className="stat-card-title">Active Stock Alerts</div>
             <div className="stat-card-icon"><FontAwesomeIcon icon={faExclamationTriangle} /></div>
           </div>
-          <div className="stat-card-value">{formatNumber(summary.lowStockProducts)}</div>
-          <div className="stat-card-change">Out of stock: {formatNumber(summary.outOfStockProducts)}</div>
+          <div className="stat-card-value">{formatNumber(inventory.lowStockProducts ?? summary.lowStockProducts)}</div>
+          <div className="stat-card-change">
+            Out of stock: {formatNumber(inventory.activeOutOfStockProducts ?? summary.outOfStockProducts)} · Low/OOS Variations: {formatNumber(inventory.activeVariationsInsufficientStock ?? summary.activeVariationsInsufficientStock ?? 0)}
+          </div>
         </div>
 
         <div className="stat-card" onClick={() => navigate('/admin/users')} style={{ cursor: 'pointer' }}>

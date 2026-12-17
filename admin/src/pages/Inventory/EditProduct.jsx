@@ -52,7 +52,14 @@ const EditProduct = () => {
     images: [],
     warrantyPeriod: 'No Warranty',
     discountPrice: '',
-    kokoPay: false
+    kokoPay: false,
+    productCode: '',
+    barcode: '',
+    gtin: '',
+    mpn: '',
+    modelNumber: '',
+    requiresSerialTracking: false,
+    isFeatured: false
   });
 
   const [customSpecs, setCustomSpecs] = useState([]);
@@ -223,6 +230,13 @@ const EditProduct = () => {
         subcategory: subCategory,
         brand: product.details?.brand || '',
         kokoPay: product.kokoPay || false,
+        productCode: product.productCode || '',
+        barcode: product.barcode || '',
+        gtin: product.gtin || '',
+        mpn: product.mpn || '',
+        modelNumber: product.modelNumber || '',
+        requiresSerialTracking: Boolean(product.requiresSerialTracking),
+        isFeatured: Boolean(product.isFeatured),
         images: originalImages // Store original URLs exactly as they are in DB
       });
 
@@ -687,6 +701,12 @@ const EditProduct = () => {
       formDataToSend.append('stock', formData.stock.toString());
       formDataToSend.append('details', JSON.stringify(combinedDetails));
       formDataToSend.append('kokoPay', formData.kokoPay.toString());
+      formDataToSend.append('requiresSerialTracking', Boolean(formData.requiresSerialTracking).toString());
+      formDataToSend.append('isFeatured', Boolean(formData.isFeatured).toString());
+      formDataToSend.append('barcode', formData.barcode || '');
+      formDataToSend.append('gtin', formData.gtin || '');
+      formDataToSend.append('mpn', formData.mpn || '');
+      formDataToSend.append('modelNumber', formData.modelNumber || '');
 
       // Handle variations
       if (hasVariations && variations.length > 0) {
@@ -1128,6 +1148,95 @@ const EditProduct = () => {
                     Enable KOKO Pay (Allow customers to pay in 3 installments)
                   </span>
                 </label>
+              </div>
+
+              {/* Product Codes & Manufacturer Identifiers */}
+              <div style={{ marginTop: '1.25rem', paddingTop: '1.25rem', borderTop: '1px solid #e5e7eb' }}>
+                <h3 style={{ fontSize: '0.95rem', fontWeight: 600, color: '#1f2937', marginBottom: '0.75rem' }}>
+                  Product Codes & Manufacturer Identifiers
+                </h3>
+                <div className="form-row-2col" style={{ marginBottom: '0.75rem' }}>
+                  <div className="form-field-group">
+                    <label className="modern-label">Product Code (Immutable)</label>
+                    <input
+                      type="text"
+                      value={formData.productCode || 'Auto-assigned on save'}
+                      readOnly
+                      className="modern-input"
+                      style={{ background: '#f8fafc', color: '#475569' }}
+                    />
+                  </div>
+                  <div className="form-field-group">
+                    <label className="modern-label">Model Number</label>
+                    <input
+                      type="text"
+                      name="modelNumber"
+                      value={formData.modelNumber || ''}
+                      onChange={handleInputChange}
+                      className="modern-input"
+                      placeholder="Manufacturer model #"
+                    />
+                  </div>
+                </div>
+                <div className="form-row-2col" style={{ marginBottom: '0.75rem' }}>
+                  <div className="form-field-group">
+                    <label className="modern-label">Barcode</label>
+                    <input
+                      type="text"
+                      name="barcode"
+                      value={formData.barcode || ''}
+                      onChange={handleInputChange}
+                      className="modern-input"
+                      placeholder="Optional EAN/UPC/code"
+                    />
+                  </div>
+                  <div className="form-field-group">
+                    <label className="modern-label">GTIN</label>
+                    <input
+                      type="text"
+                      name="gtin"
+                      value={formData.gtin || ''}
+                      onChange={handleInputChange}
+                      className="modern-input"
+                      placeholder="8–14 digit GTIN"
+                    />
+                  </div>
+                </div>
+                <div className="form-row-2col" style={{ marginBottom: '0.75rem' }}>
+                  <div className="form-field-group">
+                    <label className="modern-label">MPN (Manufacturer Part #)</label>
+                    <input
+                      type="text"
+                      name="mpn"
+                      value={formData.mpn || ''}
+                      onChange={handleInputChange}
+                      className="modern-input"
+                      placeholder="Optional MPN"
+                    />
+                  </div>
+                  <div className="form-field-group" style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', justifyContent: 'center' }}>
+                    <label className="modern-label checkbox-label">
+                      <input
+                        type="checkbox"
+                        name="requiresSerialTracking"
+                        checked={Boolean(formData.requiresSerialTracking)}
+                        onChange={handleInputChange}
+                        className="modern-checkbox"
+                      />
+                      <span className="checkbox-text">Requires Serial / IMEI Tracking</span>
+                    </label>
+                    <label className="modern-label checkbox-label">
+                      <input
+                        type="checkbox"
+                        name="isFeatured"
+                        checked={Boolean(formData.isFeatured)}
+                        onChange={handleInputChange}
+                        className="modern-checkbox"
+                      />
+                      <span className="checkbox-text">Mark as Featured Product</span>
+                    </label>
+                  </div>
+                </div>
               </div>
 
               {/* Variations Section */}

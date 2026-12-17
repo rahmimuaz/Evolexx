@@ -22,6 +22,7 @@ const LoginForm = lazy(() => import('./pages/AdminLogin/LoginForm'));
 const RegisterForm = lazy(() => import('./pages/AdminLogin/RegisterForm'));
 const LowStockProducts = lazy(() => import('./pages/Inventory/LowStockProducts'));
 const OutOfStockProducts = lazy(() => import('./pages/Inventory/OutOfStockProducts'));
+const RestockRequests = lazy(() => import('./pages/Inventory/RestockRequests'));
 const UserList = lazy(() => import('./pages/AdminDashboard/UserList'));
 const NewArrivals = lazy(() => import('./pages/Inventory/NewArrivals'));
 const ProductOrder = lazy(() => import('./pages/Inventory/ProductOrder'));
@@ -69,6 +70,7 @@ function AppContent() {
               <Route path="/admin/returns" element={<ReturnList />} />
               <Route path="/admin/low-stock" element={<LowStockProducts />} />
               <Route path="/admin/out-of-stock" element={<OutOfStockProducts />} />
+              <Route path="/admin/restock-requests" element={<RestockRequests />} />
               <Route path="/admin/users" element={<UserList />} />
               <Route path="/admin/new-arrivals" element={<NewArrivals />} />
               <Route path="/admin/product-order" element={<ProductOrder />} />

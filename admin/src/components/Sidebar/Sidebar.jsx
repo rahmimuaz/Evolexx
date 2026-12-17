@@ -34,6 +34,7 @@ const Sidebar = ({ children }) => {
   const [showNotifications, setShowNotifications] = useState(false);
   const [alerts, setAlerts] = useState([]);
   const [unreadCount, setUnreadCount] = useState(0);
+  const [restockPendingCount, setRestockPendingCount] = useState(0);
   const { logout, adminUser } = useAuth();
   const navigate = useNavigate();
   const API_BASE_URL = process.env.REACT_APP_API_BASE_URL;
@@ -42,7 +43,7 @@ const Sidebar = ({ children }) => {
     const fetchAlerts = async () => {
       try {
         const token = localStorage.getItem('authToken');
-        const [lowStockRes, outOfStockRes, ordersRes] = await Promise.all([
+        const [lowStockRes, outOfStockRes, ordersRes, restockRes] = await Promise.all([
           axios.get(`${API_BASE_URL}/api/products/admin/low-stock`, { 
             headers: { Authorization: `Bearer ${token}` } 
           }),
@@ -52,7 +53,11 @@ const Sidebar = ({ children }) => {
           axios.get(`${API_BASE_URL}/api/orders`, { 
             headers: { Authorization: `Bearer ${token}` } 
           }),
+          axios.get(`${API_BASE_URL}/api/restock-requests/admin/summary`, {
+            headers: { Authorization: `Bearer ${token}` }
+          }).catch(() => ({ data: { pendingCount: 0 } })),
         ]);
+        setRestockPendingCount(Number(restockRes?.data?.pendingCount || 0));
         
         const lowStock = lowStockRes.data.map(p => ({ 
           type: 'low', 
@@ -180,6 +185,35 @@ const Sidebar = ({ children }) => {
           >
             <span className="sidebar-icon"><FontAwesomeIcon icon={faTimesCircle} /></span>
             {isSidebarOpen && <span className="sidebar-text">Out of Stock</span>}
+          </NavLink>
+
+          <NavLink
+            to="/admin/restock-requests"
+            className={({ isActive }) => `sidebar-link ${isActive ? 'active' : ''}`}
+            title="Restock Requests"
+          >
+            <span className="sidebar-icon"><FontAwesomeIcon icon={faBell} /></span>
+            {isSidebarOpen && (
+              <span className="sidebar-text">
+                Restock Requests
+                {restockPendingCount > 0 && (
+                  <span
+                    data-testid="sidebar-restock-badge"
+                    style={{
+                      marginLeft: '6px',
+                      padding: '1px 7px',
+                      borderRadius: '999px',
+                      fontSize: '11px',
+                      fontWeight: 700,
+                      backgroundColor: '#ef4444',
+                      color: '#ffffff',
+                    }}
+                  >
+                    {restockPendingCount}
+                  </span>
+                )}
+              </span>
+            )}
           </NavLink>
 
           <NavLink

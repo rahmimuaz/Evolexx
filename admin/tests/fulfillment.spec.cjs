@@ -314,11 +314,11 @@ async function installAdminApiMock(page, capabilities, state = {}) {
       state.shipments = state.shipments.map((s) =>
         s._id === id
           ? {
-              ...s,
-              status: body.status,
-              ...(body.confirmCodPayment ? { isPaid: true, paymentStatus: 'completed', paidAt: '2026-12-16T09:30:00.000Z' } : {}),
-              ...(body.status === 'failed_delivery' ? { restockResolved: false, stockRestored: false, restockDisposition: 'pending_receipt', failedDeliveryAt: '2026-12-16T09:30:00.000Z', cancellationReason: body.reason } : {}),
-            }
+            ...s,
+            status: body.status,
+            ...(body.confirmCodPayment ? { isPaid: true, paymentStatus: 'completed', paidAt: '2026-12-16T09:30:00.000Z' } : {}),
+            ...(body.status === 'failed_delivery' ? { restockResolved: false, stockRestored: false, restockDisposition: 'pending_receipt', failedDeliveryAt: '2026-12-16T09:30:00.000Z', cancellationReason: body.reason } : {}),
+          }
           : s
       );
       return route.fulfill({ json: state.shipments.find((s) => s._id === id) });
@@ -328,13 +328,13 @@ async function installAdminApiMock(page, capabilities, state = {}) {
       state.shipments = state.shipments.map((s) =>
         s._id === id
           ? {
-              ...s,
-              restockResolved: true,
-              stockRestored: body.condition === 'sellable',
-              restockDisposition: body.condition === 'sellable' ? 'sellable_restocked' : body.condition,
-              restockNotes: body.notes || '',
-              restockedAt: '2026-12-16T10:00:00.000Z',
-            }
+            ...s,
+            restockResolved: true,
+            stockRestored: body.condition === 'sellable',
+            restockDisposition: body.condition === 'sellable' ? 'sellable_restocked' : body.condition,
+            restockNotes: body.notes || '',
+            restockedAt: '2026-12-16T10:00:00.000Z',
+          }
           : s
       );
       return route.fulfill({ json: state.shipments.find((s) => s._id === id) });
@@ -398,7 +398,7 @@ test('feature-enabled mode enforces Bank Transfer guards, COD confirmation, RTO 
   await page.goto('/');
   await expect(page.getByText('Placement-Cohort Net Collected')).toBeVisible();
   await expect(page.getByText('LKR 10,500').first()).toBeVisible();
-  await expect(page.getByText('Recorded Period Cash Flow')).toBeVisible();
+  await expect(page.getByText('Cash-Movement Period Net')).toBeVisible();
   await expect(page.getByText('LKR 11,200').first()).toBeVisible();
   await expect(page.getByText('Outstanding Refunds Required')).toBeVisible();
   await expect(page.getByText('LKR 4,000').first()).toBeVisible();
