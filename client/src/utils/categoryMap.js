@@ -7,8 +7,8 @@ export const SLUG_TO_CATEGORY = {
   'mobile-accessories': 'Mobile Accessories',
   'pre-owned-devices': 'Pre-owned Devices',
   'other': 'Other',
-  // Dynamic Phase 1B category slugs
-  'mobile-phones': 'mobile-phones',
+  // Dynamic Phase 1B category slugs (with legacy DB names for unmigrated fallback)
+  'mobile-phones': 'Mobile Phone',
   'smartphones': 'smartphones',
   'charging-power': 'charging-power',
   'wall-chargers': 'wall-chargers',

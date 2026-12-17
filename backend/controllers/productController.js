@@ -1688,6 +1688,13 @@ export const getProductsByCategory = async (req, res) => {
     }
 
     const legacyNames = new Set([requestedCategory]);
+    if (requestedLower === 'mobile-accessories') {
+      legacyNames.add('Mobile Accessories');
+    }
+    if (requestedLower === 'mobile-phones') {
+      legacyNames.add('Mobile Phone');
+      legacyNames.add('Electronics');
+    }
     if (matchedCategory && Array.isArray(matchedCategory.legacyAliases)) {
       for (const alias of matchedCategory.legacyAliases) {
         legacyNames.add(alias);
