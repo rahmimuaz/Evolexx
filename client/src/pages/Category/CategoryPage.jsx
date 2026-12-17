@@ -131,7 +131,12 @@ const CategoryPage = () => {
           return;
         }
 
-        const queryTarget = resolvedMeta ? resolvedMeta.slug : (legacyCategoryName || slug);
+        const queryTarget =
+          slug.toLowerCase() === 'mobile-accessories'
+            ? 'mobile-accessories'
+            : resolvedMeta
+            ? resolvedMeta.slug
+            : legacyCategoryName || slug;
         const prodRes = await fetch(
           `${API_BASE_URL}/api/products/category/${encodeURIComponent(queryTarget)}`
         );
@@ -164,7 +169,10 @@ const CategoryPage = () => {
     return [];
   }, [categoryMeta, parentCategory]);
 
-  const displayLabel = categoryMeta?.name || legacyDisplayLabel || slug;
+  const displayLabel =
+    slug.toLowerCase() === 'mobile-accessories'
+      ? legacyDisplayLabel || 'Mobile Accessories'
+      : categoryMeta?.name || legacyDisplayLabel || slug;
 
   const allBrands = useMemo(
     () =>
