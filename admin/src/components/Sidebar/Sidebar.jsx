@@ -161,6 +161,15 @@ const Sidebar = ({ children }) => {
           </NavLink>
 
           <NavLink
+            to="/admin/categories"
+            className={({ isActive }) => `sidebar-link ${isActive ? 'active' : ''}`}
+            title="Categories"
+          >
+            <span className="sidebar-icon"><FontAwesomeIcon icon={faBoxesStacked} /></span>
+            {isSidebarOpen && <span className="sidebar-text">Categories</span>}
+          </NavLink>
+
+          <NavLink
             to="/AddProduct"
             className={({ isActive }) => `sidebar-link ${isActive ? 'active' : ''}`}
             title="Add Product"

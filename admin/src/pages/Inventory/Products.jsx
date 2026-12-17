@@ -104,6 +104,14 @@ const Products = () => {
   const [statusFilter, setStatusFilter] = useState('all');
   const [searchTerm, setSearchTerm] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('all');
+  const [dynamicCategories, setDynamicCategories] = useState([]);
+
+  useEffect(() => {
+    axios
+      .get(`${API_BASE_URL}/api/categories?includeEmpty=true`)
+      .then((res) => setDynamicCategories(Array.isArray(res.data) ? res.data : []))
+      .catch(() => setDynamicCategories([]));
+  }, [API_BASE_URL]);
   const [sortBy, setSortBy] = useState('newest');
   const [page, setPage] = useState(1);
   const [selectedIds, setSelectedIds] = useState([]);
@@ -161,7 +169,14 @@ const Products = () => {
       if (statusFilter === 'archived' && sk !== 'archived') return false;
       if (statusFilter === 'low_stock' && !(sk === 'active' && stock > 0 && stock < 5)) return false;
       if (statusFilter === 'out_of_stock' && !(sk === 'active' && stock <= 0)) return false;
-      if (categoryFilter !== 'all' && p.category !== categoryFilter) return false;
+      if (categoryFilter !== 'all') {
+        if (categoryFilter.startsWith('cat:')) {
+          const catId = categoryFilter.slice(4);
+          if (String(p.mainCategory || '') !== catId && String(p.subcategory || '') !== catId) return false;
+        } else if (p.category !== categoryFilter) {
+          return false;
+        }
+      }
       if (q) {
         const varMatch = (p.variations || []).some((v) =>
           [v?.sku, v?.barcode, v?.gtin, v?.mpn].some((val) => String(val || '').toLowerCase().includes(q))
@@ -379,8 +394,16 @@ const Products = () => {
           style={{ marginBottom: 0 }}
         >
           <option value="all">All Categories</option>
+          {dynamicCategories.map((main) => (
+            <React.Fragment key={main._id}>
+              <option value={`cat:${main._id}`}>{main.name}</option>
+              {(main.subcategories || []).map((sub) => (
+                <option key={sub._id} value={`cat:${sub._id}`}>— {sub.name}</option>
+              ))}
+            </React.Fragment>
+          ))}
           {categories.map((cat) => (
-            <option key={cat} value={cat}>{cat}</option>
+            <option key={cat} value={cat}>{cat} (Legacy)</option>
           ))}
         </select>
         <select

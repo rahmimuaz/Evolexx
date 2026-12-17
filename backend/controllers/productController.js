@@ -1,7 +1,7 @@
 import { escapeRegex } from '../utils/validation.js';
 import { timeMongo, recordCatalogError } from '../middleware/apiDiagnostics.js';
 import { invalidateMetaCatalogFeedCache } from '../services/metaCatalogFeed.js';
-import { PUBLIC_PRODUCT_QUERY, computeActiveVariationStock, sameAttributes } from '../utils/productSelection.js';
+import { PUBLIC_PRODUCT_QUERY, badRequest, computeActiveVariationStock, sameAttributes } from '../utils/productSelection.js';
 import {
   STOCK_ADJUSTMENT_REASONS,
   buildCanonicalVariationKey,
@@ -17,6 +17,7 @@ import {
 // backend/controllers/productController.js
 
 import Product from '../models/Product.js';
+import Category from '../models/Category.js';
 import Order from '../models/Order.js';
 import ToBeShipped from '../models/ToBeShipped.js';
 import LocalSale from '../models/LocalSale.js';
@@ -613,6 +614,103 @@ const handleProductError = (res, error, fallbackMessage) => {
 };
 
 // Create a new product
+async function resolveValidatedProductCategoryFields(body = {}, parsedDetails = {}) {
+  const rawMain = body.mainCategory;
+  const rawSub = body.subcategory;
+
+  let mainCategory = undefined;
+  let subcategory = undefined;
+
+  if (rawSub !== undefined && rawSub !== null && rawSub !== '') {
+    if (!mongoose.Types.ObjectId.isValid(rawSub)) {
+      throw badRequest('Invalid subcategory ID.');
+    }
+    const subDoc = await Category.findById(rawSub).lean();
+    if (!subDoc || subDoc.level !== 1 || !subDoc.parent) {
+      throw badRequest('Selected subcategory is invalid.');
+    }
+    subcategory = subDoc._id;
+    if (rawMain !== undefined && rawMain !== null && rawMain !== '') {
+      if (String(subDoc.parent) !== String(rawMain)) {
+        throw badRequest('Selected subcategory does not belong to the selected main category.');
+      }
+    }
+    mainCategory = subDoc.parent;
+  } else if (rawSub === null || rawSub === '') {
+    subcategory = null;
+  }
+
+  if (rawMain !== undefined && rawMain !== null && rawMain !== '') {
+    if (!mongoose.Types.ObjectId.isValid(rawMain)) {
+      throw badRequest('Invalid main category ID.');
+    }
+    const mainDoc = await Category.findById(rawMain).lean();
+    if (!mainDoc || mainDoc.level !== 0 || mainDoc.parent) {
+      throw badRequest('Selected main category is invalid.');
+    }
+    if (mainCategory && String(mainCategory) !== String(mainDoc._id)) {
+      throw badRequest('Selected subcategory does not belong to the selected main category.');
+    }
+    mainCategory = mainDoc._id;
+  } else if (rawMain === null || rawMain === '') {
+    if (mainCategory === undefined) mainCategory = null;
+  }
+
+  const parseTagList = (val) => {
+    if (val === undefined) return undefined;
+    const arr = Array.isArray(val)
+      ? val
+      : typeof val === 'string'
+      ? (val.trim().startsWith('[') ? JSON.parse(val) : val.split(','))
+      : [];
+    return [...new Set(arr.map((s) => String(s || '').trim()).filter(Boolean))];
+  };
+
+  let compatibility;
+  let connectorTypes;
+  let specifications;
+  try {
+    compatibility = parseTagList(body.compatibility);
+    connectorTypes = parseTagList(body.connectorTypes);
+    if (body.specifications !== undefined) {
+      const parsedSpec = typeof body.specifications === 'string'
+        ? JSON.parse(body.specifications || '{}')
+        : body.specifications;
+      if (parsedSpec && typeof parsedSpec === 'object' && !Array.isArray(parsedSpec)) {
+        specifications = parsedSpec;
+      }
+    }
+  } catch {
+    throw badRequest('Invalid JSON format for category filter attributes.');
+  }
+
+  const brand =
+    typeof body.brand === 'string'
+      ? body.brand.trim()
+      : typeof parsedDetails?.brand === 'string'
+      ? parsedDetails.brand.trim()
+      : undefined;
+
+  let condition = undefined;
+  if (body.condition !== undefined) {
+    const cleanCond = String(body.condition || '').trim();
+    if (!['', 'new', 'pre_owned', 'refurbished'].includes(cleanCond)) {
+      throw badRequest('Invalid product condition.');
+    }
+    condition = cleanCond;
+  }
+
+  return {
+    mainCategory,
+    subcategory,
+    brand,
+    condition,
+    compatibility,
+    connectorTypes,
+    specifications,
+  };
+}
+
 export const createProduct = async (req, res) => {
   try {
     const { name, category, price, description, longDescription, stock, details, warrantyPeriod, discountPrice, kokoPay, variants, hasVariants, variations, hasVariations } = req.body;
@@ -676,6 +774,7 @@ export const createProduct = async (req, res) => {
     }
 
     const parsedDetails = parseJsonField(details, 'product details') || {};
+    const catFields = await resolveValidatedProductCategoryFields(req.body, parsedDetails);
     const requiredCategoryFields = {
       'Mobile Phone': ['brand', 'model', 'storage', 'ram', 'color', 'screenSize', 'batteryCapacity', 'processor', 'camera', 'operatingSystem'],
       'Preowned Phones': ['brand', 'model', 'condition', 'storage', 'ram', 'color', 'batteryHealth', 'warranty'],
@@ -802,6 +901,13 @@ export const createProduct = async (req, res) => {
           stockRevision: 0,
           priceRevision: 0,
           category,
+          ...(catFields.mainCategory !== undefined ? { mainCategory: catFields.mainCategory } : {}),
+          ...(catFields.subcategory !== undefined ? { subcategory: catFields.subcategory } : {}),
+          ...(catFields.brand !== undefined ? { brand: catFields.brand } : {}),
+          ...(catFields.condition !== undefined ? { condition: catFields.condition } : {}),
+          ...(catFields.compatibility !== undefined ? { compatibility: catFields.compatibility } : {}),
+          ...(catFields.connectorTypes !== undefined ? { connectorTypes: catFields.connectorTypes } : {}),
+          ...(catFields.specifications !== undefined ? { specifications: catFields.specifications } : {}),
           price: validBasePrice,
           discountPrice: validBaseDiscount,
           description: String(description).trim(),
@@ -873,6 +979,7 @@ export const updateProduct = async (req, res) => {
     });
     const customProductCode = req.body.productCode !== undefined ? validateCustomProductCode(req.body.productCode) : undefined;
     const parsedDetails = parseJsonField(details, 'product details') || {};
+    const catFields = await resolveValidatedProductCategoryFields(req.body, parsedDetails);
 
     let existingImages = [];
     if (req.body.existingImages) {
@@ -1070,6 +1177,13 @@ export const updateProduct = async (req, res) => {
 
         liveProduct.name = String(name).trim();
         liveProduct.category = category;
+        if (catFields.mainCategory !== undefined) liveProduct.mainCategory = catFields.mainCategory;
+        if (catFields.subcategory !== undefined) liveProduct.subcategory = catFields.subcategory;
+        if (catFields.brand !== undefined) liveProduct.brand = catFields.brand;
+        if (catFields.condition !== undefined) liveProduct.condition = catFields.condition;
+        if (catFields.compatibility !== undefined) liveProduct.compatibility = catFields.compatibility;
+        if (catFields.connectorTypes !== undefined) liveProduct.connectorTypes = catFields.connectorTypes;
+        if (catFields.specifications !== undefined) liveProduct.specifications = catFields.specifications;
         liveProduct.price = validBasePrice;
         liveProduct.discountPrice = validBaseDiscount;
         liveProduct.description = String(description).trim();
@@ -1507,7 +1621,8 @@ export const deleteProduct = async (req, res) => {
 // Handles both new products (saved with subcategory) and legacy products (saved with parent category)
 export const getProductsByCategory = async (req, res) => {
   try {
-    const requestedCategory = req.params.category;
+    const requestedCategory = String(req.params.category || '').trim();
+    const requestedLower = requestedCategory.toLowerCase();
 
     const categoryHierarchy = {
       'Electronics': ['Mobile Phone', 'Laptops', 'Tablets', 'Smartwatches', 'Power Banks', 'Speakers'],
@@ -1515,7 +1630,6 @@ export const getProductsByCategory = async (req, res) => {
       'Pre-owned Devices': ['Preowned Phones', 'Preowned Laptops', 'Preowned Tablets'],
     };
 
-    // Detect subcategory from product details (for legacy products saved under parent category)
     const subcategoryDetectors = {
       'Mobile Phone': (d) => d && (d.camera || d.batteryCapacity || d.screenSize),
       'Laptops': (d) => d && (d.graphics || d.display),
@@ -1535,7 +1649,36 @@ export const getProductsByCategory = async (req, res) => {
       'Other Accessories': (d) => d && d.type,
     };
 
-    // Find parent category if requested category is a subcategory
+    // 1. Resolve active Category by slug or explicit legacy alias.
+    const matchedCategory = await Category.findOne({
+      isActive: true,
+      $or: [{ archivedAt: null }, { archivedAt: { $exists: false } }],
+      $and: [
+        {
+          $or: [
+            { slug: requestedLower },
+            { legacyAliases: requestedCategory },
+            { legacyAliases: requestedLower },
+          ],
+        },
+      ],
+    }).lean();
+
+    let migratedCategoryIds = [];
+    if (requestedLower === 'mobile-accessories') {
+      const accessoryMains = await Category.find({
+        isActive: true,
+        $or: [{ archivedAt: null }, { archivedAt: { $exists: false } }],
+        slug: { $in: ['charging-power', 'audio', 'cases-protection', 'wearables', 'tech-accessories'] },
+      })
+        .select('_id')
+        .lean();
+      migratedCategoryIds = accessoryMains.map((c) => c._id);
+    } else if (matchedCategory) {
+      migratedCategoryIds = [matchedCategory._id];
+    }
+
+    // 2. Legacy fallback ONLY for unmigrated products (mainCategory == null && subcategory == null).
     let parentCategory = null;
     for (const [parent, subs] of Object.entries(categoryHierarchy)) {
       if (subs.includes(requestedCategory)) {
@@ -1544,28 +1687,127 @@ export const getProductsByCategory = async (req, res) => {
       }
     }
 
-    // One round trip; preserve exact matches first and legacy lean serialization.
-    const matches = await timeMongo(req, Product.find({
-      ...PUBLIC_PRODUCT_QUERY,
-      category: parentCategory ? { $in: [requestedCategory, parentCategory] } : requestedCategory,
-    }).lean());
-    let products = matches.filter(p => p.category === requestedCategory).map(p => Product.hydrate(p));
+    const legacyNames = new Set([requestedCategory]);
+    if (matchedCategory && Array.isArray(matchedCategory.legacyAliases)) {
+      for (const alias of matchedCategory.legacyAliases) {
+        legacyNames.add(alias);
+      }
+    }
+    if (parentCategory) legacyNames.add(parentCategory);
 
-    // Also check parent category for legacy products saved with the parent instead of subcategory
+    const legacyCategoryFilter =
+      legacyNames.size === 1 ? [...legacyNames][0] : { $in: [...legacyNames] };
+    const unmigratedQuery = {
+      mainCategory: null,
+      subcategory: null,
+      category: legacyCategoryFilter,
+    };
+
+    const productQuery =
+      migratedCategoryIds.length > 0
+        ? {
+            ...PUBLIC_PRODUCT_QUERY,
+            $or: [
+              { mainCategory: { $in: migratedCategoryIds } },
+              { subcategory: { $in: migratedCategoryIds } },
+              unmigratedQuery,
+            ],
+          }
+        : {
+            ...PUBLIC_PRODUCT_QUERY,
+            ...unmigratedQuery,
+          };
+
+    // One Product.find round trip; preserve hydrated exact-match and lean legacy response behavior.
+    const matches = await timeMongo(req, Product.find(productQuery).lean());
+
+    const migratedIdSet = new Set(migratedCategoryIds.map((id) => String(id)));
+    const exactMatches = matches
+      .filter((p) => {
+        const isMigratedMatch =
+          (p.mainCategory && migratedIdSet.has(String(p.mainCategory))) ||
+          (p.subcategory && migratedIdSet.has(String(p.subcategory)));
+        const isUnmigratedExact =
+          !p.mainCategory &&
+          !p.subcategory &&
+          (p.category === requestedCategory ||
+            (matchedCategory?.legacyAliases || []).includes(p.category));
+        return isMigratedMatch || isUnmigratedExact;
+      })
+      .map((p) => Product.hydrate(p));
+
+    let products = [...exactMatches];
     if (parentCategory) {
-      const parentProducts = matches.filter(p => p.category === parentCategory);
+      const parentProducts = matches.filter(
+        (p) => !p.mainCategory && !p.subcategory && p.category === parentCategory
+      );
       const detector = subcategoryDetectors[requestedCategory];
-
       if (detector && parentProducts.length > 0) {
-        const existingIds = new Set(products.map(p => p._id.toString()));
-        const legacyMatches = parentProducts.filter(
-          p => detector(p.details) && !existingIds.has(p._id.toString())
+        const existingIds = new Set(products.map((p) => p._id.toString()));
+        const detected = parentProducts.filter(
+          (p) => detector(p.details) && !existingIds.has(p._id.toString())
         );
-        products = [...products, ...legacyMatches];
+        products = [...products, ...detected];
       }
     }
 
-    const serializedProducts = await attachPublicBestSellerFlag(products.map(product => serializePublicProduct(product)));
+    // 3. Normalized category-specific query filters (brand, compatibility, connector, condition, price, stock, spec_*)
+    const brandFilter = typeof req.query.brand === 'string' ? req.query.brand.trim().toLowerCase() : '';
+    const compatFilter = typeof req.query.compatibility === 'string' ? req.query.compatibility.trim().toLowerCase() : '';
+    const connectorFilter = typeof req.query.connector === 'string' ? req.query.connector.trim().toLowerCase() : '';
+    const conditionFilter = typeof req.query.condition === 'string' ? req.query.condition.trim().toLowerCase() : '';
+    const inStockOnly = req.query.inStock === 'true';
+    const minPrice = req.query.minPrice !== undefined && req.query.minPrice !== '' ? Number(req.query.minPrice) : null;
+    const maxPrice = req.query.maxPrice !== undefined && req.query.maxPrice !== '' ? Number(req.query.maxPrice) : null;
+    const specFilters = Object.entries(req.query || {})
+      .filter(([k, v]) => k.startsWith('spec_') && typeof v === 'string' && v.trim() !== '')
+      .map(([k, v]) => [k.slice(5), v.trim().toLowerCase()]);
+
+    if (brandFilter || compatFilter || connectorFilter || conditionFilter || inStockOnly || minPrice !== null || maxPrice !== null || specFilters.length > 0) {
+      products = products.filter((p) => {
+        if (brandFilter) {
+          const b = String(p.brand || p.details?.brand || '').trim().toLowerCase();
+          if (b !== brandFilter) return false;
+        }
+        if (compatFilter) {
+          const list = Array.isArray(p.compatibility) ? p.compatibility.map((c) => String(c).toLowerCase()) : [];
+          if (!list.includes(compatFilter)) return false;
+        }
+        if (connectorFilter) {
+          const list = Array.isArray(p.connectorTypes) ? p.connectorTypes.map((c) => String(c).toLowerCase()) : [];
+          if (!list.includes(connectorFilter)) return false;
+        }
+        if (conditionFilter) {
+          if (String(p.condition || '').toLowerCase() !== conditionFilter) return false;
+        }
+        const activeVars = p.hasVariations && Array.isArray(p.variations)
+          ? p.variations.filter((v) => v && v.isActive !== false)
+          : [];
+        if (activeVars.length > 0) {
+          const hasMatchingVar = activeVars.some((v) => {
+            if (inStockOnly && Number(v.stock || 0) <= 0) return false;
+            const priceVal = Number(v.discountPrice || v.price || p.discountPrice || p.price || 0);
+            if (minPrice !== null && Number.isFinite(minPrice) && priceVal < minPrice) return false;
+            if (maxPrice !== null && Number.isFinite(maxPrice) && priceVal > maxPrice) return false;
+            return true;
+          });
+          if (!hasMatchingVar) return false;
+        } else {
+          if (inStockOnly && Number(p.stock || 0) <= 0) return false;
+          const priceVal = Number(p.discountPrice || p.price || 0);
+          if (minPrice !== null && Number.isFinite(minPrice) && priceVal < minPrice) return false;
+          if (maxPrice !== null && Number.isFinite(maxPrice) && priceVal > maxPrice) return false;
+        }
+        for (const [sKey, sVal] of specFilters) {
+          const rawSpec = p.specifications?.[sKey] ?? p.details?.[sKey];
+          if (rawSpec === undefined || rawSpec === null) return false;
+          if (String(rawSpec).trim().toLowerCase() !== sVal) return false;
+        }
+        return true;
+      });
+    }
+
+    const serializedProducts = await attachPublicBestSellerFlag(products.map((product) => serializePublicProduct(product)));
     res.status(200).json(serializedProducts);
   } catch (error) {
     recordCatalogError(req, error);

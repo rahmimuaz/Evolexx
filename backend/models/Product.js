@@ -145,6 +145,42 @@ const productSchema = new mongoose.Schema({
     required: true,
     enum: ['Electronics', 'Mobile Accessories', 'Pre-owned Devices', 'Other', 'Mobile Phone', 'Preowned Phones', 'Laptops', 'Phone Covers', 'Chargers', 'Headphones', 'Earbuds', 'Smartwatches', 'Tablets', 'Power Banks', 'Speakers', 'Screen Protectors', 'Cables', 'Other Accessories', 'Preowned Laptops', 'Preowned Tablets']
   },
+  mainCategory: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Category',
+    default: null,
+    index: true
+  },
+  subcategory: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Category',
+    default: null,
+    index: true
+  },
+  brand: {
+    type: String,
+    trim: true,
+    default: '',
+    index: true
+  },
+  condition: {
+    type: String,
+    enum: ['new', 'pre_owned', 'refurbished', ''],
+    default: ''
+  },
+  compatibility: {
+    type: [String],
+    default: []
+  },
+  connectorTypes: {
+    type: [String],
+    default: []
+  },
+  specifications: {
+    type: Map,
+    of: mongoose.Schema.Types.Mixed,
+    default: undefined
+  },
   price: {
     type: Number,
     required: true
@@ -326,6 +362,8 @@ productSchema.index(
 productSchema.index({ barcode: 1 }, { sparse: true });
 productSchema.index({ 'variations.barcode': 1 }, { sparse: true });
 productSchema.index({ status: 1, isActive: 1, displayOrder: 1, createdAt: -1 });
+productSchema.index({ mainCategory: 1, subcategory: 1, status: 1, isActive: 1 });
+productSchema.index({ brand: 1, status: 1, isActive: 1 });
 
 const Product = mongoose.models.Product || mongoose.model('Product', productSchema);
 

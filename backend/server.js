@@ -4,6 +4,7 @@ import app from './app.js';
 import { expireOrders } from './services/expireOrders.js';
 import { processPendingRestockRetries } from './services/restockNotifications.js';
 import RestockRequest from './models/RestockRequest.js';
+import Category from './models/Category.js';
 import LocalSale from './models/LocalSale.js';
 import LocalSaleIdempotency from './models/LocalSaleIdempotency.js';
 import MetaCapiEvent from './models/MetaCapiEvent.js';
@@ -27,6 +28,7 @@ PriceHistory.createIndexes().catch(err => console.error('PriceHistory index crea
 ReturnRequest.createIndexes().catch(err => console.error('ReturnRequest index creation failed:', err.name));
 ToBeShipped.createIndexes().catch(err => console.error('ToBeShipped index creation failed:', err.name));
 RestockRequest.createIndexes().catch(err => console.error('RestockRequest index creation failed:', err.name));
+Category.createIndexes().catch(err => console.error('Category index creation failed:', err.name));
 const server = app.listen(process.env.PORT || 5001, () => console.log('API server started.'));
 let expiring = false;
 const timer = setInterval(async () => {

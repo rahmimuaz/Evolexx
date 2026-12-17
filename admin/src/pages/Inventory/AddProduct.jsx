@@ -6,6 +6,7 @@ import 'easymde/dist/easymde.min.css';
 import './AddProduct.css';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faClipboardList, faCog, faDollarSign, faImage, faCheck, faExclamationTriangle } from '@fortawesome/free-solid-svg-icons';
+import DynamicCategoryFields from './DynamicCategoryFields';
 
 const AddProduct = () => {
   const navigate = useNavigate();
@@ -16,7 +17,13 @@ const AddProduct = () => {
     name: '',
     category: '',
     subcategory: '',
+    mainCategoryId: '',
+    subcategoryId: '',
     brand: '',
+    condition: '',
+    compatibilityText: '',
+    connectorTypesText: '',
+    specifications: {},
     price: '',
     description: '',
     longDescription: '',
@@ -596,6 +603,15 @@ const AddProduct = () => {
       if (formData.gtin?.trim()) formDataToSend.append('gtin', formData.gtin.trim());
       if (formData.mpn?.trim()) formDataToSend.append('mpn', formData.mpn.trim());
       if (formData.modelNumber?.trim()) formDataToSend.append('modelNumber', formData.modelNumber.trim());
+      if (formData.mainCategoryId) formDataToSend.append('mainCategory', formData.mainCategoryId);
+      if (formData.subcategoryId) formDataToSend.append('subcategory', formData.subcategoryId);
+      if (formData.brand?.trim()) formDataToSend.append('brand', formData.brand.trim());
+      if (formData.condition !== undefined) formDataToSend.append('condition', formData.condition || '');
+      if (formData.compatibilityText?.trim()) formDataToSend.append('compatibility', formData.compatibilityText);
+      if (formData.connectorTypesText?.trim()) formDataToSend.append('connectorTypes', formData.connectorTypesText);
+      if (formData.specifications && Object.keys(formData.specifications).length > 0) {
+        formDataToSend.append('specifications', JSON.stringify(formData.specifications));
+      }
 
       // Handle variations
       if (hasVariations && variations.length > 0) {
@@ -836,6 +852,28 @@ const AddProduct = () => {
                       </small>
                     </div>
                   </div>
+
+                  <DynamicCategoryFields
+                    mainCategoryId={formData.mainCategoryId}
+                    subcategoryId={formData.subcategoryId}
+                    brand={formData.brand}
+                    condition={formData.condition}
+                    compatibilityText={formData.compatibilityText}
+                    connectorTypesText={formData.connectorTypesText}
+                    specifications={formData.specifications}
+                    onChange={(patch) =>
+                      setFormData((prev) => ({
+                        ...prev,
+                        ...(patch.mainCategory !== undefined ? { mainCategoryId: patch.mainCategory } : {}),
+                        ...(patch.subcategory !== undefined ? { subcategoryId: patch.subcategory } : {}),
+                        ...(patch.brand !== undefined ? { brand: patch.brand } : {}),
+                        ...(patch.condition !== undefined ? { condition: patch.condition } : {}),
+                        ...(patch.compatibilityText !== undefined ? { compatibilityText: patch.compatibilityText } : {}),
+                        ...(patch.connectorTypesText !== undefined ? { connectorTypesText: patch.connectorTypesText } : {}),
+                        ...(patch.specifications !== undefined ? { specifications: patch.specifications } : {}),
+                      }))
+                    }
+                  />
 
                   {formData.category === 'Other' ? (
                     <div className="form-field-group">

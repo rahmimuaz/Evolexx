@@ -35,9 +35,17 @@ const Navbar = () => {
   const [navTheme, setNavTheme] = useState('light');
   const [navScrolled, setNavScrolled] = useState(false);
   const [navHidden, setNavHidden] = useState(false);
+  const [navCategories, setNavCategories] = useState([]);
   const lastScrollRef = useRef(typeof window !== 'undefined' ? window.scrollY : 0);
 
   const API_BASE_URL = process.env.REACT_APP_API_BASE_URL;
+
+  useEffect(() => {
+    fetch(`${API_BASE_URL || ''}/api/categories`)
+      .then((res) => (res.ok ? res.json() : []))
+      .then((data) => setNavCategories(Array.isArray(data) ? data : []))
+      .catch(() => setNavCategories([]));
+  }, [API_BASE_URL]);
 
   const dropdownRef = useRef(null);
   const searchBarRef = useRef(null);
@@ -159,8 +167,22 @@ const Navbar = () => {
         <div className="navbar-center">
           <div className="navbar-links">
             <Link to="/" className={`navbar-link ${location.pathname === '/' ? 'active-link' : ''}`}>Home</Link>
-            <Link to="/category/mobile-phones" className={`navbar-link ${location.pathname === '/category/mobile-phones' ? 'active-link' : ''}`}>Brand New</Link>
-            <Link to="/category/mobile-accessories" className={`navbar-link ${location.pathname === '/category/mobile-accessories' ? 'active-link' : ''}`}>Accessories</Link>
+            {navCategories.length > 0 ? (
+              navCategories.slice(0, 4).map((cat) => (
+                <Link
+                  key={cat._id}
+                  to={`/category/${cat.slug}`}
+                  className={`navbar-link ${location.pathname === `/category/${cat.slug}` ? 'active-link' : ''}`}
+                >
+                  {cat.name}
+                </Link>
+              ))
+            ) : (
+              <>
+                <Link to="/category/mobile-phones" className={`navbar-link ${location.pathname === '/category/mobile-phones' ? 'active-link' : ''}`}>Brand New</Link>
+                <Link to="/category/mobile-accessories" className={`navbar-link ${location.pathname === '/category/mobile-accessories' ? 'active-link' : ''}`}>Accessories</Link>
+              </>
+            )}
           </div>
         </div>
 

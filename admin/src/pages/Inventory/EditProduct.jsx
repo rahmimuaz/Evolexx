@@ -4,6 +4,7 @@ import { useParams, useNavigate } from 'react-router-dom';
 import SimpleMDE from 'react-simplemde-editor';
 import 'easymde/dist/easymde.min.css';
 import './EditProduct.css';
+import DynamicCategoryFields from './DynamicCategoryFields';
 
 // Hierarchical categories structure - moved outside component to prevent recreation
 const categoryHierarchy = {
@@ -43,7 +44,13 @@ const EditProduct = () => {
     name: '',
     category: '',
     subcategory: '',
+    mainCategoryId: '',
+    subcategoryId: '',
     brand: '',
+    condition: '',
+    compatibilityText: '',
+    connectorTypesText: '',
+    specifications: {},
     price: '',
     description: '',
     longDescription: '',
@@ -228,7 +235,13 @@ const EditProduct = () => {
         ...product,
         category: mainCategory || product.category,
         subcategory: subCategory,
-        brand: product.details?.brand || '',
+        mainCategoryId: product.mainCategory ? String(product.mainCategory._id || product.mainCategory) : '',
+        subcategoryId: product.subcategory ? String(product.subcategory._id || product.subcategory) : '',
+        brand: product.brand || product.details?.brand || '',
+        condition: product.condition || '',
+        compatibilityText: Array.isArray(product.compatibility) ? product.compatibility.join(', ') : '',
+        connectorTypesText: Array.isArray(product.connectorTypes) ? product.connectorTypes.join(', ') : '',
+        specifications: product.specifications || {},
         kokoPay: product.kokoPay || false,
         productCode: product.productCode || '',
         barcode: product.barcode || '',
@@ -707,6 +720,13 @@ const EditProduct = () => {
       formDataToSend.append('gtin', formData.gtin || '');
       formDataToSend.append('mpn', formData.mpn || '');
       formDataToSend.append('modelNumber', formData.modelNumber || '');
+      formDataToSend.append('mainCategory', formData.mainCategoryId || '');
+      formDataToSend.append('subcategory', formData.subcategoryId || '');
+      formDataToSend.append('brand', formData.brand || '');
+      formDataToSend.append('condition', formData.condition || '');
+      formDataToSend.append('compatibility', formData.compatibilityText || '');
+      formDataToSend.append('connectorTypes', formData.connectorTypesText || '');
+      formDataToSend.append('specifications', JSON.stringify(formData.specifications || {}));
 
       // Handle variations
       if (hasVariations && variations.length > 0) {
@@ -868,6 +888,28 @@ const EditProduct = () => {
                   </small>
                 </div>
               </div>
+
+              <DynamicCategoryFields
+                mainCategoryId={formData.mainCategoryId}
+                subcategoryId={formData.subcategoryId}
+                brand={formData.brand}
+                condition={formData.condition}
+                compatibilityText={formData.compatibilityText}
+                connectorTypesText={formData.connectorTypesText}
+                specifications={formData.specifications}
+                onChange={(patch) =>
+                  setFormData((prev) => ({
+                    ...prev,
+                    ...(patch.mainCategory !== undefined ? { mainCategoryId: patch.mainCategory } : {}),
+                    ...(patch.subcategory !== undefined ? { subcategoryId: patch.subcategory } : {}),
+                    ...(patch.brand !== undefined ? { brand: patch.brand } : {}),
+                    ...(patch.condition !== undefined ? { condition: patch.condition } : {}),
+                    ...(patch.compatibilityText !== undefined ? { compatibilityText: patch.compatibilityText } : {}),
+                    ...(patch.connectorTypesText !== undefined ? { connectorTypesText: patch.connectorTypesText } : {}),
+                    ...(patch.specifications !== undefined ? { specifications: patch.specifications } : {}),
+                  }))
+                }
+              />
 
               {formData.category === 'Other' ? (
                 <div className="form-field-group">

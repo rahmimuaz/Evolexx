@@ -54,6 +54,8 @@ export const PUBLIC_PRODUCT_PROJECTION = Object.freeze({
   name: 1,
   slug: 1,
   category: 1,
+  mainCategory: 1,
+  subcategory: 1,
   price: 1,
   discountPrice: 1,
   description: 1,
@@ -333,7 +335,11 @@ export function mapProductToMetaRow(product, { siteOrigin = DEFAULT_SITE_ORIGIN 
 
   const { availability, regularPrice, salePrice } = offer;
   const condition = resolveProductCondition(product);
-  const googleProductCategory = GOOGLE_PRODUCT_CATEGORY_MAP[product.category] || '';
+  const googleProductCategory =
+    product?.subcategory?.googleProductCategory ||
+    product?.mainCategory?.googleProductCategory ||
+    GOOGLE_PRODUCT_CATEGORY_MAP[product.category] ||
+    '';
 
   const rawMpn = normalizeText(
     String(

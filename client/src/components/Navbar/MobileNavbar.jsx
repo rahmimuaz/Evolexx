@@ -33,8 +33,16 @@ const MobileNavbar = () => {
   const [navTheme, setNavTheme] = useState('dark');
   const [navScrolled, setNavScrolled] = useState(false);
   const [navHidden, setNavHidden] = useState(false);
+  const [navCategories, setNavCategories] = useState([]);
 
   const API_BASE_URL = process.env.REACT_APP_API_BASE_URL;
+
+  useEffect(() => {
+    fetch(`${API_BASE_URL || ''}/api/categories`)
+      .then((res) => (res.ok ? res.json() : []))
+      .then((data) => setNavCategories(Array.isArray(data) ? data : []))
+      .catch(() => setNavCategories([]));
+  }, [API_BASE_URL]);
   const menuRef = useRef(null);
   const lastScrollRef = useRef(typeof window !== 'undefined' ? window.scrollY : 0);
 
@@ -198,8 +206,23 @@ const MobileNavbar = () => {
         <div ref={menuRef} className={`mnav-center ${menuOpen ? 'open' : ''}`}>
           <div className="mnav-links">
             <Link to="/" className={`mnav-link ${location.pathname === '/' ? 'is-active' : ''}`} onClick={() => setMenuOpen(false)}>Home</Link>
-            <Link to="/category/mobile-phones" className={`mnav-link ${location.pathname === '/category/mobile-phones' ? 'is-active' : ''}`} onClick={() => setMenuOpen(false)}>Brand New</Link>
-            <Link to="/category/mobile-accessories" className={`mnav-link ${location.pathname === '/category/mobile-accessories' ? 'is-active' : ''}`} onClick={() => setMenuOpen(false)}>Accessories</Link>
+            {navCategories.length > 0 ? (
+              navCategories.map((cat) => (
+                <Link
+                  key={cat._id}
+                  to={`/category/${cat.slug}`}
+                  className={`mnav-link ${location.pathname === `/category/${cat.slug}` ? 'is-active' : ''}`}
+                  onClick={() => setMenuOpen(false)}
+                >
+                  {cat.name}
+                </Link>
+              ))
+            ) : (
+              <>
+                <Link to="/category/mobile-phones" className={`mnav-link ${location.pathname === '/category/mobile-phones' ? 'is-active' : ''}`} onClick={() => setMenuOpen(false)}>Brand New</Link>
+                <Link to="/category/mobile-accessories" className={`mnav-link ${location.pathname === '/category/mobile-accessories' ? 'is-active' : ''}`} onClick={() => setMenuOpen(false)}>Accessories</Link>
+              </>
+            )}
             <button
               className="mnav-link mnav-link-button"
               onClick={() => setMobileProfileOpen(!mobileProfileOpen)}

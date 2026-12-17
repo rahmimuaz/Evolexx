@@ -164,3 +164,53 @@
 .pd-restock-msg--error {
   color: #b91c1c;
 }
+
+.cat-nav-pills,
+.cat-sub-pills,
+.cat-active-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.cat-nav-pill,
+.cat-sub-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 6px 14px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 500;
+  text-decoration: none;
+  color: #1f2937;
+  background-color: #f3f4f6;
+  border: 1px solid #e5e7eb;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.cat-nav-pill.active,
+.cat-sub-pill.active {
+  background-color: #111827;
+  color: #ffffff;
+  border-color: #111827;
+}
+
+.cat-filter-chip {
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid #d1d5db;
+  background-color: #ffffff;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.cat-filter-reset {
+  padding: 4px 12px;
+  border-radius: 999px;
+  border: 1px solid #111827;
+  background-color: #111827;
+  color: #ffffff;
+  font-size: 12px;
+  cursor: pointer;
+}

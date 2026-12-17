@@ -18,6 +18,7 @@ import localSaleRoutes from './routes/localSaleRoutes.js';
 import returnRoutes from './routes/returnRoutes.js'; // Import local sales routes
 import feedRoutes from './routes/feedRoutes.js';
 import restockRoutes from './routes/restockRoutes.js';
+import categoryRoutes from './routes/categoryRoutes.js';
 import { generateSitemap } from './controllers/sitemapController.js';
 
 
@@ -61,6 +62,7 @@ app.use('/api/local-sales', localSaleRoutes);
 app.use('/api/returns', returnRoutes);
 app.use('/api/feeds', feedRoutes);
 app.use('/api/restock-requests', restockRoutes);
+app.use('/api/categories', categoryRoutes);
 
 
 
