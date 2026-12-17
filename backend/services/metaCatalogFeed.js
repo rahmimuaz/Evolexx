@@ -35,13 +35,22 @@ export const PUBLIC_PRODUCT_FILTER = Object.freeze({
   isVisible: { $ne: false },
   isDraft: { $ne: true },
   isDeleted: { $ne: true },
+  archivedAt: null,
   $or: [{ deletedAt: { $exists: false } }, { deletedAt: null }],
-  status: { $nin: ['draft', 'private', 'unpublished', 'archived', 'deleted', 'hidden'] },
+  status: { $nin: ['inactive', 'archived', 'draft', 'private', 'unpublished', 'deleted', 'hidden'] },
 });
 
 // Strict projection: never selects reviews, wholesale costs, margins, or internal operational fields.
 export const PUBLIC_PRODUCT_PROJECTION = Object.freeze({
   _id: 1,
+  productCode: 1,
+  barcode: 1,
+  gtin: 1,
+  mpn: 1,
+  modelNumber: 1,
+  status: 1,
+  isActive: 1,
+  archivedAt: 1,
   name: 1,
   slug: 1,
   category: 1,
@@ -152,7 +161,9 @@ const validNonNegative = (value) => (
 
 export const resolveProductStock = (product) => {
   if (product?.hasVariations && Array.isArray(product.variations) && product.variations.length > 0) {
-    return product.variations.reduce((sum, v) => sum + validNonNegative(Number(v?.stock)), 0);
+    return product.variations
+      .filter(v => v && v.isActive !== false)
+      .reduce((sum, v) => sum + validNonNegative(Number(v?.stock)), 0);
   }
   if (Array.isArray(product?.variants) && product.variants.length > 0 && validNonNegative(Number(product.stock)) === 0) {
     return product.variants.reduce((sum, v) => sum + validNonNegative(Number(v?.stock)), 0);
@@ -162,16 +173,26 @@ export const resolveProductStock = (product) => {
 
 /**
  * Resolve regular price, sale price, and availability from the exact same eligible offer.
- * For variation products, selects the cheapest in-stock variation (or cheapest overall
- * variation when all variations are out of stock) so price, sale_price, and availability align.
+ * For variation products, selects the cheapest active in-stock variation (or cheapest overall
+ * active variation when all active variations are out of stock) so price, sale_price, and availability align.
  */
 export const resolveProductOffer = (product) => {
   const basePrice = validPositive(product?.price);
   const baseDiscount = validPositive(product?.discountPrice);
 
   if (product?.hasVariations && Array.isArray(product.variations) && product.variations.length > 0) {
+    const activeVars = product.variations.filter(v => v && v.isActive !== false);
+    if (activeVars.length === 0) {
+      if (!basePrice) return null;
+      const hasDiscount = Boolean(baseDiscount && baseDiscount < basePrice);
+      return {
+        availability: 'out of stock',
+        regularPrice: basePrice,
+        salePrice: hasDiscount ? baseDiscount : undefined,
+      };
+    }
     const validVars = [];
-    for (const v of product.variations) {
+    for (const v of activeVars) {
       const effective = validPositive(v?.discountPrice) ?? validPositive(v?.price) ?? baseDiscount ?? basePrice;
       const regular = validPositive(v?.price) ?? basePrice ?? effective;
       if (!effective || !regular) continue;
@@ -229,8 +250,8 @@ const isPubliclyVisible = (product) => {
   if (!product || typeof product !== 'object') return false;
   if (product.isPublished === false || product.published === false) return false;
   if (product.isActive === false || product.isVisible === false) return false;
-  if (product.isDraft === true || product.isDeleted === true || product.deletedAt != null) return false;
-  if (typeof product.status === 'string' && ['draft', 'private', 'unpublished', 'archived', 'deleted', 'hidden'].includes(product.status.toLowerCase())) {
+  if (product.isDraft === true || product.isDeleted === true || product.archivedAt != null || product.deletedAt != null) return false;
+  if (typeof product.status === 'string' && ['inactive', 'archived', 'draft', 'private', 'unpublished', 'deleted', 'hidden'].includes(product.status.toLowerCase())) {
     return false;
   }
   return true;
@@ -314,10 +335,26 @@ export function mapProductToMetaRow(product, { siteOrigin = DEFAULT_SITE_ORIGIN 
   const condition = resolveProductCondition(product);
   const googleProductCategory = GOOGLE_PRODUCT_CATEGORY_MAP[product.category] || '';
 
-  const rawMpn = normalizeText(String(product.details?.mpn ?? product.details?.modelNumber ?? ''));
+  const rawMpn = normalizeText(
+    String(
+      (product.mpn && String(product.mpn).trim()) ||
+      (product.modelNumber && String(product.modelNumber).trim()) ||
+      product.details?.mpn ||
+      product.details?.modelNumber ||
+      ''
+    )
+  );
   const mpn = rawMpn && /^[A-Za-z0-9._/-]{2,70}$/.test(rawMpn) ? rawMpn : '';
 
-  const rawGtin = String(product.details?.gtin ?? product.details?.ean ?? product.details?.upc ?? '').replace(/[\s-]+/g, '');
+  const barcodeDigits = String(product.barcode ?? '').replace(/[\s-]+/g, '');
+  const rawGtin = String(
+    (product.gtin && String(product.gtin).trim()) ||
+    (VALID_GTIN_RE.test(barcodeDigits) ? barcodeDigits : '') ||
+    product.details?.gtin ||
+    product.details?.ean ||
+    product.details?.upc ||
+    ''
+  ).replace(/[\s-]+/g, '');
   const gtin = VALID_GTIN_RE.test(rawGtin) ? rawGtin : '';
 
   return {

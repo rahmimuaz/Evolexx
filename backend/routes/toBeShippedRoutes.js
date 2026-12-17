@@ -2,8 +2,10 @@ import express from 'express';
 import mongoose from 'mongoose';
 import { protect, admin } from '../middleware/authMiddleware.js';
 import ToBeShipped from '../models/ToBeShipped.js';
+import Order from '../models/Order.js';
 import ReturnRequest from '../models/ReturnRequest.js';
 import { restoreStock } from '../services/inventory.js';
+import { adminActor } from '../services/inventoryMovements.js';
 import { invalidateMetaCatalogFeedCache } from '../services/metaCatalogFeed.js';
 import { badRequest } from '../utils/productSelection.js';
 import { emailHtml, text } from '../utils/validation.js';
@@ -13,6 +15,7 @@ import {
   isExtendedFulfillmentEnabled,
   stripAdminOrderAuditFields,
   resolveFullRemainingRefundAmount,
+  lockAndSummarizeOrderRefundState,
   attachRemainingRefundableAmounts,
 } from '../utils/fulfillmentConfig.js';
 
@@ -153,7 +156,7 @@ router.patch('/:id/status', protect, admin, async (req, res) => {
           );
           if (!locked) throw conflict('Shipment was updated concurrently. Please refresh and try again.');
 
-          const restockResult = await restoreStock(locked, session);
+          const restockResult = await restoreStock(locked, session, { movementType: 'order_cancelled', referenceType: 'ToBeShipped', actor: adminActor(getAdminActorId(req)), reason: 'Pre-dispatch cancellation' });
           stockChanged = Boolean(restockResult?.restored);
           const wasPaid = Boolean(locked.isPaid || locked.paymentStatus === 'completed');
 
@@ -204,6 +207,7 @@ router.patch('/:id/status', protect, admin, async (req, res) => {
                   paymentStatus: 'completed',
                   isPaid: true,
                   paidAt: now,
+                  collectedAmount: current.collectedAmount ?? current.totalPrice,
                   ...(actorId ? { paymentConfirmedBy: actorId } : {}),
                   ...(paymentReference !== undefined ? { paymentReference } : {}),
                   ...(paymentNotes !== undefined ? { paymentNotes } : {}),
@@ -336,6 +340,7 @@ router.patch('/:id/payment', protect, admin, async (req, res) => {
           isPaid: paymentStatus === 'completed',
           ...(paymentStatus === 'completed' ? {
             paidAt: now,
+            collectedAmount: current.collectedAmount ?? current.totalPrice,
             ...(actorId ? { paymentConfirmedBy: actorId } : {}),
           } : {}),
           ...(paymentReference !== undefined ? { paymentReference } : {}),
@@ -403,7 +408,7 @@ router.patch('/:id/restock', protect, admin, async (req, res) => {
 
         const now = new Date();
         if (condition === 'sellable') {
-          const restockResult = await restoreStock(locked, session, { allowTerminalStatus: true });
+          const restockResult = await restoreStock(locked, session, { allowTerminalStatus: true, movementType: 'failed_delivery_restock', referenceType: 'ToBeShipped', actor: adminActor(getAdminActorId(req)), reason: 'Failed delivery returned as sellable' });
           stockChanged = Boolean(restockResult?.restored);
           updated = await ToBeShipped.findByIdAndUpdate(
             locked._id,
@@ -472,6 +477,7 @@ router.patch('/:id/restock', protect, admin, async (req, res) => {
 // @route   PATCH /api/tobeshipped/:id/refund
 // @access  Private/Admin
 router.patch('/:id/refund', protect, admin, async (req, res) => {
+  const session = await mongoose.startSession();
   try {
     if (!isExtendedFulfillmentEnabled()) {
       throw serviceUnavailable('Extended fulfillment actions are currently disabled.');
@@ -480,61 +486,65 @@ router.patch('/:id/refund', protect, admin, async (req, res) => {
     const refundNotes = optionalText(req.body?.refundNotes, 'refund notes', 500) || '';
     const actorId = getAdminActorId(req);
 
-    const current = await ToBeShipped.findById(req.params.id).lean();
-    if (!current) {
-      throw notFound('Order not found.');
-    }
-    if (!['cancelled', 'failed_delivery'].includes(current.status)) {
-      throw badRequest('Verified shipment refunds require cancelled or failed_delivery status.');
-    }
-    if (!(current.isPaid || current.paymentStatus === 'completed') || !current.refundRequired) {
-      throw badRequest('Only prepaid shipments flagged as refundRequired can record a verified refund.');
-    }
-    if (current.refundStatus === 'issued') {
-      throw conflict('A refund has already been recorded for this shipment.');
-    }
+    let updated = null;
+    await session.withTransaction(async () => {
+      const refundState = await lockAndSummarizeOrderRefundState({
+        OrderModel: Order,
+        ToBeShippedModel: ToBeShipped,
+        ReturnRequestModel: ReturnRequest,
+        toBeShippedId: req.params.id,
+        session,
+      });
+      const current = refundState.shipmentDoc;
+      if (!current) {
+        throw notFound('Order not found.');
+      }
+      if (!['cancelled', 'failed_delivery'].includes(current.status)) {
+        throw badRequest('Verified shipment refunds require cancelled or failed_delivery status.');
+      }
+      if (refundState.verifiedCollected <= 0 || !current.refundRequired) {
+        throw badRequest('Only prepaid shipments with verified collected funds and refundRequired can record a refund.');
+      }
+      if (current.refundStatus === 'issued' || refundState.orderDoc?.refundStatus === 'issued') {
+        throw conflict('A refund has already been recorded for this shipment.');
+      }
 
-    const existingRefundedReturns = await ReturnRequest.find({
-      orderNumber: current.orderNumber,
-      status: 'refunded',
-    }).select('totalRefundAmount').lean();
-    const alreadyRefundedViaReturns = existingRefundedReturns.reduce(
-      (sum, r) => sum + (Number(r.totalRefundAmount) || 0),
-      0
-    );
-    const refundedAmount = resolveFullRemainingRefundAmount(
-      current.totalPrice,
-      alreadyRefundedViaReturns,
-      req.body?.refundedAmount
-    );
+      const refundedAmount = resolveFullRemainingRefundAmount(
+        refundState.verifiedCollected,
+        refundState.alreadyRefundedTotal,
+        req.body?.refundedAmount
+      );
 
-    const updated = await ToBeShipped.findOneAndUpdate(
-      {
-        _id: current._id,
-        status: { $in: ['cancelled', 'failed_delivery'] },
-        refundRequired: true,
-        refundStatus: { $ne: 'issued' },
-      },
-      {
-        $set: {
-          refundStatus: 'issued',
-          refundedAmount,
-          refundedAt: new Date(),
-          ...(actorId ? { refundedBy: actorId } : {}),
-          refundReference,
-          refundNotes,
+      updated = await ToBeShipped.findOneAndUpdate(
+        {
+          _id: current._id,
+          status: { $in: ['cancelled', 'failed_delivery'] },
+          refundRequired: true,
+          refundStatus: { $ne: 'issued' },
         },
-      },
-      { returnDocument: 'after' }
-    );
+        {
+          $set: {
+            refundStatus: 'issued',
+            refundedAmount,
+            refundedAt: new Date(),
+            ...(actorId ? { refundedBy: actorId } : {}),
+            refundReference,
+            refundNotes,
+          },
+        },
+        { session, returnDocument: 'after' }
+      );
 
-    if (!updated) {
-      throw conflict('Refund was already recorded concurrently.');
-    }
+      if (!updated) {
+        throw conflict('Refund was already recorded concurrently.');
+      }
+    });
 
     res.status(200).json(serializeShipment(updated));
   } catch (error) {
     handleRouteError(res, error, 'Request could not be completed.');
+  } finally {
+    await session.endSession();
   }
 });
 

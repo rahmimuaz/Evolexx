@@ -76,13 +76,22 @@ test('concurrent refund claims cannot exceed a purchased quantity', async () => 
   await ReturnRequest.updateOne({ _id: returns[0]._id }, { status: 'refunded' });
   assert.equal((await post('/api/returns', body)).status, 400);
 });
-test('decline followed by deletion restores stock only once', async () => {
+test('decline restores stock once and hard order deletion is disabled by default (403)', async () => {
   const p = await product(), o = await order(p);
   assert.equal((await patch(`/api/orders/${o.id}/status`, { status: 'declined' })).status, 200);
   assert.equal((await Product.findById(p._id)).stock, 7);
   assert.equal((await patch(`/api/orders/${o.id}/status`, { status: 'pending' })).status, 400);
-  const response = await request(app).delete(`/api/orders/${o.id}`).set('Cookie', adminCookie).set('Authorization', 'Bearer admin-session').set('Origin', 'http://localhost:3001');
-  assert.equal(response.status, 200); assert.equal((await Product.findById(p._id)).stock, 7);
+  const blocked = await request(app).delete(`/api/orders/${o.id}`).set('Cookie', adminCookie).set('Authorization', 'Bearer admin-session').set('Origin', 'http://localhost:3001');
+  assert.equal(blocked.status, 403);
+  assert.equal((await Product.findById(p._id)).stock, 7);
+  process.env.ALLOW_ORDER_HARD_DELETE = 'true';
+  try {
+    const allowed = await request(app).delete(`/api/orders/${o.id}`).set('Cookie', adminCookie).set('Authorization', 'Bearer admin-session').set('Origin', 'http://localhost:3001');
+    assert.equal(allowed.status, 200);
+    assert.equal((await Product.findById(p._id)).stock, 7);
+  } finally {
+    delete process.env.ALLOW_ORDER_HARD_DELETE;
+  }
 });
 test('expired stock reservations release inventory once, including overlapping cleanup jobs', async () => {
   const p = await product(), o = await order(p);

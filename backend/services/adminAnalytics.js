@@ -5,6 +5,8 @@ import LocalSale from '../models/LocalSale.js';
 import ReturnRequest from '../models/ReturnRequest.js';
 import Product from '../models/Product.js';
 import User from '../models/userModel.js';
+import { PUBLIC_PRODUCT_QUERY } from '../utils/productSelection.js';
+import { resolveVerifiedCollectedAmount } from '../utils/fulfillmentConfig.js';
 
 const TIMEZONE = 'Asia/Colombo';
 const GA4_SCOPE = 'https://www.googleapis.com/auth/analytics.readonly';
@@ -44,17 +46,126 @@ export const parseRange = (raw = '30d', now = new Date()) => {
 
 const roundMoney = (value) => Math.round((Number(value) || 0) * 100) / 100;
 
+export const LOW_STOCK_THRESHOLD = 5;
+
+/**
+ * Inventory dashboard counts. "Active" means publicly purchasable (same rule as the storefront);
+ * inactive/archived products and inactive variations are never counted as available stock.
+ */
+export async function getInventoryDashboardCounts() {
+  const active = PUBLIC_PRODUCT_QUERY;
+  const archivedFilter = { $or: [{ status: 'archived' }, { archivedAt: { $type: 'date' } }] };
+  const [total, archivedProducts, activeProductRows, variationRows] = await Promise.all([
+    Product.countDocuments(),
+    Product.countDocuments(archivedFilter),
+    Product.aggregate([
+      { $match: active },
+      {
+        $project: {
+          effectiveStock: {
+            $cond: [
+              { $eq: ['$hasVariations', true] },
+              {
+                $reduce: {
+                  input: {
+                    $filter: {
+                      input: { $ifNull: ['$variations', []] },
+                      as: 'v',
+                      cond: { $ne: ['$$v.isActive', false] },
+                    },
+                  },
+                  initialValue: 0,
+                  in: {
+                    $add: [
+                      '$$value',
+                      { $cond: [{ $gt: [{ $ifNull: ['$$this.stock', 0] }, 0] }, { $ifNull: ['$$this.stock', 0] }, 0] },
+                    ],
+                  },
+                },
+              },
+              { $cond: [{ $gt: [{ $ifNull: ['$stock', 0] }, 0] }, { $ifNull: ['$stock', 0] }, 0] },
+            ],
+          },
+        },
+      },
+      {
+        $group: {
+          _id: null,
+          activeProducts: { $sum: 1 },
+          activeOutOfStock: { $sum: { $cond: [{ $lte: ['$effectiveStock', 0] }, 1, 0] } },
+          activeLowStock: {
+            $sum: {
+              $cond: [
+                { $and: [{ $gt: ['$effectiveStock', 0] }, { $lt: ['$effectiveStock', LOW_STOCK_THRESHOLD] }] },
+                1,
+                0,
+              ],
+            },
+          },
+        },
+      },
+    ]),
+    Product.aggregate([
+      { $match: { $and: [active, { hasVariations: true }] } },
+      { $unwind: '$variations' },
+      { $match: { 'variations.isActive': { $ne: false } } },
+      {
+        $group: {
+          _id: null,
+          activeVariations: { $sum: 1 },
+          outOfStock: { $sum: { $cond: [{ $lte: [{ $ifNull: ['$variations.stock', 0] }, 0] }, 1, 0] } },
+          lowStock: {
+            $sum: {
+              $cond: [
+                {
+                  $and: [
+                    { $gt: [{ $ifNull: ['$variations.stock', 0] }, 0] },
+                    { $lt: [{ $ifNull: ['$variations.stock', 0] }, LOW_STOCK_THRESHOLD] },
+                  ],
+                },
+                1,
+                0,
+              ],
+            },
+          },
+        },
+      },
+    ]),
+  ]);
+
+  const p = activeProductRows[0] || { activeProducts: 0, activeOutOfStock: 0, activeLowStock: 0 };
+  const v = variationRows[0] || { activeVariations: 0, outOfStock: 0, lowStock: 0 };
+  const inactiveProducts = Math.max(0, total - p.activeProducts - archivedProducts);
+  return {
+    totalProducts: total,
+    activeProducts: p.activeProducts,
+    inactiveProducts,
+    archivedProducts,
+    activeOutOfStockProducts: p.activeOutOfStock,
+    outOfStockProducts: p.activeOutOfStock,
+    lowStockProducts: p.activeLowStock,
+    activeVariations: v.activeVariations,
+    outOfStockVariations: v.outOfStock,
+    lowStockVariations: v.lowStock,
+    activeVariationsInsufficientStock: v.outOfStock + v.lowStock,
+    variationsInsufficientStock: v.outOfStock + v.lowStock,
+    lowStockThreshold: LOW_STOCK_THRESHOLD,
+  };
+}
+
 export const deduplicateOnlineOrders = (orders = [], shipments = []) => {
   const byNumber = new Map();
   for (const order of orders) {
     if (!order?.orderNumber) continue;
+    const isPaid = Boolean(order.isPaid || order.paymentStatus === 'completed' || order.paymentStatus === 'paid');
     byNumber.set(order.orderNumber, {
       orderNumber: order.orderNumber,
       status: order.status || 'pending',
       paymentMethod: order.paymentMethod || 'other',
       paymentStatus: order.paymentStatus || 'pending',
-      isPaid: Boolean(order.isPaid || order.paymentStatus === 'completed'),
+      isPaid,
       paidAt: order.paidAt || null,
+      collectedAmount: order.collectedAmount ?? order.paidAmount ?? undefined,
       isDelivered: Boolean(order.isDelivered || order.status === 'delivered'),
       totalPrice: Number(order.totalPrice) || 0,
       orderItems: order.orderItems || [],
@@ -72,24 +183,46 @@ export const deduplicateOnlineOrders = (orders = [], shipments = []) => {
     if (!shipment?.orderNumber) continue;
     const prev = byNumber.get(shipment.orderNumber);
     const effectivePlacedAt = prev?.placedAt || shipment.placedAt || null;
+    const totalPrice = Number(shipment.totalPrice ?? prev?.totalPrice) || 0;
+    const shipIssued = shipment.refundStatus === 'issued';
+    const prevIssued = prev?.refundStatus === 'issued';
+    const mergedRefundStatus =
+      shipIssued || prevIssued
+        ? 'issued'
+        : shipment.refundStatus === 'required' || prev?.refundStatus === 'required'
+          ? 'required'
+          : 'none';
+    const mergedRefundedAmount = roundMoney(
+      Math.min(
+        totalPrice > 0 ? totalPrice : Infinity,
+        (shipIssued ? Number(shipment.refundedAmount) || 0 : 0) +
+          (prevIssued ? Number(prev.refundedAmount) || 0 : 0)
+      )
+    );
     byNumber.set(shipment.orderNumber, {
       orderNumber: shipment.orderNumber,
       status: shipment.status || prev?.status || 'accepted',
       paymentMethod: shipment.paymentMethod || prev?.paymentMethod || 'other',
       paymentStatus: shipment.paymentStatus || prev?.paymentStatus || 'pending',
-      isPaid: Boolean(prev?.isPaid || shipment.isPaid || shipment.paymentStatus === 'completed'),
+      isPaid: Boolean(
+        prev?.isPaid ||
+          shipment.isPaid ||
+          shipment.paymentStatus === 'completed' ||
+          shipment.paymentStatus === 'paid'
+      ),
       paidAt: shipment.paidAt || prev?.paidAt || null,
+      collectedAmount: shipment.collectedAmount ?? shipment.paidAmount ?? prev?.collectedAmount ?? undefined,
       isDelivered: Boolean(prev?.isDelivered || shipment.status === 'delivered'),
-      totalPrice: Number(shipment.totalPrice ?? prev?.totalPrice) || 0,
+      totalPrice,
       orderItems: (shipment.orderItems?.length ? shipment.orderItems : prev?.orderItems) || [],
       placedAt: effectivePlacedAt,
       createdAt: effectivePlacedAt || shipment.createdAt || null,
       missingPlacedAt: Boolean(!prev && !shipment.placedAt),
       refundRequired: Boolean(shipment.refundRequired || prev?.refundRequired),
-      refundStatus: shipment.refundStatus || prev?.refundStatus || 'none',
-      refundedAmount: Number(shipment.refundedAmount ?? prev?.refundedAmount) || 0,
+      refundStatus: mergedRefundStatus,
+      refundedAmount: mergedRefundedAmount,
       refundedAt: shipment.refundedAt || prev?.refundedAt || null,
-      verificationOverdue: Boolean(prev?.verificationOverdue),
+      verificationOverdue: Boolean(shipment.verificationOverdue || prev?.verificationOverdue),
     });
   }
   return Array.from(byNumber.values());
@@ -132,11 +265,15 @@ export async function getStoreAnalytics(rangeInput = '30d', now = new Date()) {
     refundedAt: { $gte: since, $lt: until },
   };
   const returnRefundDateFilter = {
-    status: 'refunded',
-    $or: [
-      { refundedAt: { $gte: since, $lt: until } },
-      { refundedAt: { $exists: false }, updatedAt: { $gte: since, $lt: until } },
-      { refundedAt: null, updatedAt: { $gte: since, $lt: until } },
+    $and: [
+      { $or: [{ refundStatus: 'issued' }, { status: 'refunded' }] },
+      {
+        $or: [
+          { refundedAt: { $gte: since, $lt: until } },
+          { refundedAt: { $exists: false }, updatedAt: { $gte: since, $lt: until } },
+          { refundedAt: null, updatedAt: { $gte: since, $lt: until } },
+        ],
+      },
     ],
   };
   const saleFilter = { $or: [{ saleDate: { $gte: since, $lt: until } }, { saleDate: { $exists: false }, createdAt: { $gte: since, $lt: until } }] };
@@ -149,57 +286,58 @@ export async function getStoreAnalytics(rangeInput = '30d', now = new Date()) {
     directRefundOrdersInWindow,
     directRefundShipmentsInWindow,
     localSales,
+    refundedLocalSalesInWindow,
     returns,
     refundedReturnsInWindow,
-    totalProducts,
-    lowStockProducts,
-    outOfStockProducts,
+    inventoryCounts,
     totalUsers,
   ] = await Promise.all([
     Order.find(createdFilter)
-      .select('orderNumber status paymentMethod paymentStatus isPaid paidAt isDelivered totalPrice orderItems createdAt refundRequired refundStatus refundedAmount refundedAt verificationOverdue')
+      .select('orderNumber status paymentMethod paymentStatus isPaid paidAt collectedAmount isDelivered totalPrice orderItems createdAt refundRequired refundStatus refundedAmount refundedAt verificationOverdue')
       .populate('orderItems.product', 'name')
       .lean(),
     ToBeShipped.find(shipmentPlacedFilter)
-      .select('orderNumber status paymentMethod paymentStatus isPaid paidAt totalPrice orderItems placedAt createdAt refundRequired refundStatus refundedAmount refundedAt')
+      .select('orderNumber status paymentMethod paymentStatus isPaid paidAt collectedAmount totalPrice orderItems placedAt createdAt refundRequired refundStatus refundedAmount refundedAt verificationOverdue')
       .populate('orderItems.product', 'name')
       .lean(),
     Order.find(paidDateFilter)
-      .select('orderNumber status paymentMethod paymentStatus isPaid paidAt totalPrice createdAt')
+      .select('orderNumber status paymentMethod paymentStatus isPaid paidAt collectedAmount totalPrice createdAt')
       .lean(),
     ToBeShipped.find(paidDateFilter)
-      .select('orderNumber status paymentMethod paymentStatus isPaid paidAt totalPrice placedAt createdAt')
+      .select('orderNumber status paymentMethod paymentStatus isPaid paidAt collectedAmount totalPrice placedAt createdAt')
       .lean(),
     Order.find(directRefundDateFilter)
-      .select('orderNumber status paymentMethod paymentStatus isPaid paidAt totalPrice refundStatus refundedAmount refundedAt createdAt')
+      .select('orderNumber status paymentMethod paymentStatus isPaid paidAt collectedAmount totalPrice refundStatus refundedAmount refundedAt createdAt')
       .lean(),
     ToBeShipped.find(directRefundDateFilter)
-      .select('orderNumber status paymentMethod paymentStatus isPaid paidAt totalPrice refundStatus refundedAmount refundedAt placedAt createdAt')
+      .select('orderNumber status paymentMethod paymentStatus isPaid paidAt collectedAmount totalPrice refundStatus refundedAmount refundedAt placedAt createdAt')
       .lean(),
     LocalSale.find(saleFilter)
-      .select('paymentMethod totalAmount items saleDate createdAt')
+      .select('paymentMethod paymentStatus totalAmount collectedAmount outstandingAmount status refundRequired refundStatus refundedAmount refundedAt voidedAt items saleDate createdAt')
+      .lean(),
+    LocalSale.find({ status: 'voided', refundStatus: 'issued', refundedAt: { $gte: since, $lt: until } })
+      .select('invoiceNumber totalAmount collectedAmount refundedAmount refundedAt saleDate createdAt')
       .lean(),
     ReturnRequest.find(createdFilter)
-      .select('orderNumber status totalRefundAmount refundedAt createdAt updatedAt')
+      .select('orderNumber status refundRequired refundStatus eligibleRefundAmount refundedAmount totalRefundAmount refundedAt createdAt updatedAt')
       .lean(),
     ReturnRequest.find(returnRefundDateFilter)
-      .select('orderNumber totalRefundAmount refundedAt updatedAt createdAt')
+      .select('orderNumber status refundStatus refundedAmount totalRefundAmount refundedAt updatedAt createdAt')
       .lean(),
-    Product.countDocuments(),
-    Product.countDocuments({ stock: { $gt: 0, $lt: 5 } }),
-    Product.countDocuments({ stock: { $lte: 0 } }),
+    getInventoryDashboardCounts(),
     User.countDocuments(),
   ]);
 
   const uniqueOrders = deduplicateOnlineOrders(orders, shipments);
   const refundRequiredOrderNumbers = uniqueOrders
-    .filter(o => o.isPaid && (o.refundRequired || CANCELLED_STATUSES.has(o.status)))
+    .filter(o => resolveVerifiedCollectedAmount(o) > 0 && (o.refundRequired || CANCELLED_STATUSES.has(o.status)))
     .map(o => o.orderNumber);
+  const refundRequiredOrderNumberSet = new Set(refundRequiredOrderNumbers);
   const matchedRefundedReturns = refundRequiredOrderNumbers.length > 0
     ? await ReturnRequest.find({
-        status: 'refunded',
         orderNumber: { $in: refundRequiredOrderNumbers },
-      }).select('orderNumber totalRefundAmount').lean()
+        $or: [{ refundStatus: 'issued' }, { status: 'refunded' }],
+      }).select('orderNumber refundedAmount totalRefundAmount').lean()
     : [];
   const byStatus = {
     pending: 0,
@@ -234,16 +372,25 @@ export async function getStoreAnalytics(rangeInput = '30d', now = new Date()) {
     if (!ret?.orderNumber) continue;
     refundedByOrderNumber.set(
       ret.orderNumber,
-      roundMoney((refundedByOrderNumber.get(ret.orderNumber) || 0) + (Number(ret.totalRefundAmount) || 0))
+      roundMoney((refundedByOrderNumber.get(ret.orderNumber) || 0) + (Number(ret.refundedAmount || ret.totalRefundAmount) || 0))
     );
   }
 
   let totalPlacedOrderValue = 0;
   let placedRevenue = 0;
   let acceptedRevenue = 0;
+  let acceptedOrderCount = 0;
   let paidRevenue = 0;
+  let verifiedPaidOrderCount = 0;
   let deliveredRevenue = 0;
+  let deliveredOrderCount = 0;
+  let cancelledAndFailedCount = 0;
+  let cancelledAndFailedValue = 0;
   let uncollectedDeliveredRevenue = 0;
+  let outstandingCodCount = 0;
+  let outstandingCodAmount = 0;
+  let unverifiedBankTransferCount = 0;
+  let unverifiedBankTransferAmount = 0;
   let refundsRequiredAmount = 0;
   let refundsRequiredCount = 0;
   let directPlacementRefundedAmount = 0;
@@ -268,12 +415,15 @@ export async function getStoreAnalytics(rangeInput = '30d', now = new Date()) {
     onlineByMethod[method] = onlineByMethod[method] || { count: 0, revenue: 0 };
     onlineByMethod[method].count += 1;
 
-    // Preserve collected funds even if an order was subsequently cancelled or failed delivery.
-    if (order.isPaid) {
-      paidRevenue += order.totalPrice;
+    const verifiedCollected = resolveVerifiedCollectedAmount(order);
+
+    // Preserve verified collected funds even if an order was subsequently cancelled or failed delivery.
+    if (verifiedCollected > 0) {
+      paidRevenue += verifiedCollected;
+      verifiedPaidOrderCount += 1;
       if (!order.paidAt) {
         paidOrdersMissingPaidAt += 1;
-        paidOrdersMissingPaidAtAmount += order.totalPrice;
+        paidOrdersMissingPaidAtAmount += verifiedCollected;
       }
       const directRefunded = order.refundStatus === 'issued' ? (Number(order.refundedAmount) || 0) : 0;
       if (directRefunded > 0) {
@@ -283,7 +433,7 @@ export async function getStoreAnalytics(rangeInput = '30d', now = new Date()) {
       if (order.refundRequired || CANCELLED_STATUSES.has(order.status)) {
         const returnRefunded = refundedByOrderNumber.get(order.orderNumber) || 0;
         const alreadyRefunded = roundMoney(directRefunded + returnRefunded);
-        const remainingRefundRequired = roundMoney(Math.max(0, order.totalPrice - alreadyRefunded));
+        const remainingRefundRequired = roundMoney(Math.max(0, verifiedCollected - alreadyRefunded));
         if (remainingRefundRequired > 0) {
           refundsRequiredAmount += remainingRefundRequired;
           refundsRequiredCount += 1;
@@ -291,15 +441,31 @@ export async function getStoreAnalytics(rangeInput = '30d', now = new Date()) {
       }
     }
 
-    if (!CANCELLED_STATUSES.has(order.status)) {
+    if (CANCELLED_STATUSES.has(order.status)) {
+      cancelledAndFailedCount += 1;
+      cancelledAndFailedValue += order.totalPrice;
+    } else {
       placedRevenue += order.totalPrice;
       onlineByMethod[method].revenue = roundMoney(onlineByMethod[method].revenue + order.totalPrice);
-      if (ACCEPTED_ACTIVE_STATUSES.has(order.status)) acceptedRevenue += order.totalPrice;
+      if (ACCEPTED_ACTIVE_STATUSES.has(order.status)) {
+        acceptedRevenue += order.totalPrice;
+        acceptedOrderCount += 1;
+      }
       if (order.isDelivered) {
         deliveredRevenue += order.totalPrice;
-        if (!order.isPaid) {
+        deliveredOrderCount += 1;
+        if (verifiedCollected <= 0) {
           uncollectedDeliveredRevenue += order.totalPrice;
           unpaidDeliveredOrders += 1;
+        }
+      }
+      if (verifiedCollected <= 0) {
+        if (method === 'cod') {
+          outstandingCodCount += 1;
+          outstandingCodAmount += order.totalPrice;
+        } else if (method === 'bank_transfer') {
+          unverifiedBankTransferCount += 1;
+          unverifiedBankTransferAmount += order.totalPrice;
         }
       }
 
@@ -313,10 +479,80 @@ export async function getStoreAnalytics(rangeInput = '30d', now = new Date()) {
   }
 
   let localRevenue = 0;
+  let collectedLocalRevenue = 0;
+  let activeCollectedLocalRevenue = 0;
+  let voidedCollectedLocalAmount = 0;
+  let outstandingLocalAmount = 0;
+  let activeLocalSalesCount = 0;
+  let voidedLocalSalesCount = 0;
+  let voidedLocalSalesAmount = 0;
+  let localRefundsRequiredAmount = 0;
+  let localRefundsRequiredCount = 0;
+  let localPlacementRefundedAmount = 0;
+  let localPlacementRefundedCount = 0;
+  let localSalesMissingCollectedAmount = 0;
+  let localSalesMissingCollectedValue = 0;
+  let localSalesMissingSaleDate = 0;
   const localByMethod = {};
+  const localByPaymentStatus = {
+    paid: { count: 0, totalAmount: 0, collectedAmount: 0, outstandingAmount: 0 },
+    partial: { count: 0, totalAmount: 0, collectedAmount: 0, outstandingAmount: 0 },
+    unpaid: { count: 0, totalAmount: 0, collectedAmount: 0, outstandingAmount: 0 },
+  };
   for (const sale of localSales) {
     const amount = Number(sale.totalAmount) || 0;
+    const hasExplicitCollected = sale.collectedAmount !== undefined && sale.collectedAmount !== null;
+    if (!hasExplicitCollected) {
+      localSalesMissingCollectedAmount += 1;
+      localSalesMissingCollectedValue += amount;
+    }
+    if (!sale.saleDate) {
+      localSalesMissingSaleDate += 1;
+    }
+    const collected = hasExplicitCollected ? Math.max(0, Number(sale.collectedAmount) || 0) : amount;
+    collectedLocalRevenue += collected;
+    const isVoided = sale.status === 'voided';
+    if (isVoided) {
+      voidedLocalSalesCount += 1;
+      voidedLocalSalesAmount += amount;
+      voidedCollectedLocalAmount += collected;
+      const refunded = sale.refundStatus === 'issued' ? (Number(sale.refundedAmount) || 0) : 0;
+      if (refunded > 0) {
+        localPlacementRefundedAmount += refunded;
+        localPlacementRefundedCount += 1;
+      }
+      if (sale.refundRequired) {
+        const remaining = roundMoney(Math.max(0, collected - refunded));
+        if (remaining > 0) {
+          localRefundsRequiredAmount += remaining;
+          localRefundsRequiredCount += 1;
+        }
+      }
+      continue;
+    }
+
+    activeLocalSalesCount += 1;
     localRevenue += amount;
+    activeCollectedLocalRevenue += collected;
+    const outstanding =
+      sale.outstandingAmount !== undefined && sale.outstandingAmount !== null
+        ? Math.max(0, Number(sale.outstandingAmount) || 0)
+        : Math.max(0, roundMoney(amount - collected));
+    outstandingLocalAmount += outstanding;
+
+    let payBucket = 'paid';
+    if (sale.paymentStatus && Object.hasOwn(localByPaymentStatus, sale.paymentStatus)) {
+      payBucket = sale.paymentStatus;
+    } else if (collected <= 0 && amount > 0) {
+      payBucket = 'unpaid';
+    } else if (collected < amount - 0.009) {
+      payBucket = 'partial';
+    }
+    localByPaymentStatus[payBucket].count += 1;
+    localByPaymentStatus[payBucket].totalAmount = roundMoney(localByPaymentStatus[payBucket].totalAmount + amount);
+    localByPaymentStatus[payBucket].collectedAmount = roundMoney(localByPaymentStatus[payBucket].collectedAmount + collected);
+    localByPaymentStatus[payBucket].outstandingAmount = roundMoney(localByPaymentStatus[payBucket].outstandingAmount + outstanding);
+
     const method = sale.paymentMethod || 'cash';
     localByMethod[method] = localByMethod[method] || { count: 0, revenue: 0 };
     localByMethod[method].count += 1;
@@ -333,106 +569,218 @@ export async function getStoreAnalytics(rangeInput = '30d', now = new Date()) {
   let pendingReturns = 0;
   let refundedCount = 0;
   let returnRefundedAmount = 0;
+  let returnRefundsRequiredAmount = 0;
+  let returnRefundsRequiredCount = 0;
   let refundsMissingRefundedAt = 0;
   let refundsMissingRefundedAtAmount = 0;
   for (const ret of returns) {
-    if (ret.status === 'pending') pendingReturns += 1;
-    if (ret.status === 'refunded') {
-      const amount = Number(ret.totalRefundAmount) || 0;
+    if (['pending', 'approved', 'awaiting_return', 'received', 'inspected', 'refund_required'].includes(ret.status)) {
+      pendingReturns += 1;
+    }
+    const isIssuedReturnRefund = ret.refundStatus === 'issued' || ret.status === 'refunded';
+    if (isIssuedReturnRefund) {
+      const amount = Number(ret.refundedAmount || ret.totalRefundAmount) || 0;
       refundedCount += 1;
       returnRefundedAmount += amount;
       if (!ret.refundedAt) {
         refundsMissingRefundedAt += 1;
         refundsMissingRefundedAtAmount += amount;
       }
+    } else if (
+      ret.refundRequired &&
+      (Number(ret.eligibleRefundAmount) || 0) > 0 &&
+      !refundRequiredOrderNumberSet.has(ret.orderNumber)
+    ) {
+      returnRefundsRequiredAmount += Number(ret.eligibleRefundAmount) || 0;
+      returnRefundsRequiredCount += 1;
     }
   }
-  const totalPlacementRefundedAmount = roundMoney(returnRefundedAmount + directPlacementRefundedAmount);
-  const placementCohortNetCollected = roundMoney(paidRevenue + localRevenue - totalPlacementRefundedAmount);
+  const totalPlacementRefundedAmount = roundMoney(returnRefundedAmount + directPlacementRefundedAmount + localPlacementRefundedAmount);
+  const placementCohortNetCollected = roundMoney(paidRevenue + collectedLocalRevenue - totalPlacementRefundedAmount);
 
   const paidInWindowUnique = deduplicateOnlineOrders(paidOrdersInWindow, paidShipmentsInWindow);
-  const collectedOnlineInWindow = paidInWindowUnique.reduce((sum, order) => sum + order.totalPrice, 0);
+  const verifiedPaidInWindow = paidInWindowUnique.filter((order) => resolveVerifiedCollectedAmount(order) > 0);
+  const collectedOnlineInWindow = verifiedPaidInWindow.reduce(
+    (sum, order) => sum + resolveVerifiedCollectedAmount(order),
+    0
+  );
 
   const directRefundsInWindowUnique = deduplicateOnlineOrders(directRefundOrdersInWindow, directRefundShipmentsInWindow);
   const directRefundInWindowAmount = directRefundsInWindowUnique.reduce(
     (sum, order) => sum + (Number(order.refundedAmount) || 0),
     0
   );
-  const returnRefundInWindowAmount = refundedReturnsInWindow.reduce(
-    (sum, ret) => sum + (Number(ret.totalRefundAmount) || 0),
+  const localRefundInWindowAmount = refundedLocalSalesInWindow.reduce(
+    (sum, sale) => sum + (Number(sale.refundedAmount) || 0),
     0
   );
-  const totalRefundedInWindowAmount = roundMoney(returnRefundInWindowAmount + directRefundInWindowAmount);
-  const totalRefundedInWindowCount = refundedReturnsInWindow.length + directRefundsInWindowUnique.length;
-  const recordedPeriodNetCollected = roundMoney(collectedOnlineInWindow + localRevenue - totalRefundedInWindowAmount);
+  const returnRefundInWindowAmount = refundedReturnsInWindow.reduce(
+    (sum, ret) => sum + (Number(ret.refundedAmount || ret.totalRefundAmount) || 0),
+    0
+  );
+  const totalRefundedInWindowAmount = roundMoney(returnRefundInWindowAmount + directRefundInWindowAmount + localRefundInWindowAmount);
+  const totalRefundedInWindowCount = refundedReturnsInWindow.length + directRefundsInWindowUnique.length + refundedLocalSalesInWindow.length;
+  const recordedPeriodNetCollected = roundMoney(collectedOnlineInWindow + collectedLocalRevenue - totalRefundedInWindowAmount);
 
   const dailySeries = Array.from(dailyMap.values()).sort((a, b) => a.date.localeCompare(b.date));
   const topProducts = Array.from(topProductMap.values())
     .sort((a, b) => b.revenue - a.revenue || b.units - a.units)
     .slice(0, 8);
 
+  const totalRefundsRequiredAmount = roundMoney(
+    refundsRequiredAmount + localRefundsRequiredAmount + returnRefundsRequiredAmount
+  );
+  const totalRefundsRequiredCount =
+    refundsRequiredCount + localRefundsRequiredCount + returnRefundsRequiredCount;
+
   return {
     range,
     startDate,
     endDate,
     timezone: TIMEZONE,
+    metricDefinitions: {
+      isProfitMetric: false,
+      netCollectedDefinition:
+        'Verified collected payments minus recorded refunds. Represents net cash collections, not accounting profit (product cost, shipping, and operating expenses are excluded).',
+    },
+    inventory: inventoryCounts,
     summary: {
-      totalProducts,
-      lowStockProducts,
-      outOfStockProducts,
+      totalProducts: inventoryCounts.totalProducts,
+      activeProducts: inventoryCounts.activeProducts,
+      inactiveProducts: inventoryCounts.inactiveProducts,
+      archivedProducts: inventoryCounts.archivedProducts,
+      lowStockProducts: inventoryCounts.lowStockProducts,
+      outOfStockProducts: inventoryCounts.outOfStockProducts,
+      activeOutOfStockProducts: inventoryCounts.activeOutOfStockProducts,
+      activeVariations: inventoryCounts.activeVariations,
+      lowStockVariations: inventoryCounts.lowStockVariations,
+      outOfStockVariations: inventoryCounts.outOfStockVariations,
+      activeVariationsInsufficientStock: inventoryCounts.activeVariationsInsufficientStock,
       totalUsers,
       onlineOrders: uniqueOrders.length,
-      localSales: localSales.length,
+      localSales: activeLocalSalesCount,
       totalPlacedOrderValue: roundMoney(totalPlacedOrderValue),
       activeOrderValue: roundMoney(placedRevenue),
       placedRevenue: roundMoney(placedRevenue),
+      acceptedOrderCount,
       acceptedOrderValue: roundMoney(acceptedRevenue),
       acceptedRevenue: roundMoney(acceptedRevenue),
       paidRevenue: roundMoney(paidRevenue),
       collectedRevenue: roundMoney(paidRevenue),
+      verifiedCollectedOnlineRevenue: roundMoney(paidRevenue),
+      deliveredOrderCount,
       deliveredOrderValue: roundMoney(deliveredRevenue),
       deliveredRevenue: roundMoney(deliveredRevenue),
+      cancelledAndFailedOrderCount: cancelledAndFailedCount,
+      cancelledAndFailedOrderValue: roundMoney(cancelledAndFailedValue),
       uncollectedDeliveredRevenue: roundMoney(uncollectedDeliveredRevenue),
+      outstandingCodCount,
+      outstandingCodAmount: roundMoney(outstandingCodAmount),
+      unverifiedBankTransferCount,
+      unverifiedBankTransferAmount: roundMoney(unverifiedBankTransferAmount),
       localRevenue: roundMoney(localRevenue),
-      refundsRequiredAmount: roundMoney(refundsRequiredAmount),
-      outstandingRefundsAmount: roundMoney(refundsRequiredAmount),
-      refundsRequiredCount,
+      collectedLocalRevenue: roundMoney(collectedLocalRevenue),
+      outstandingLocalAmount: roundMoney(outstandingLocalAmount),
+      totalVerifiedCollectedRevenue: roundMoney(paidRevenue + collectedLocalRevenue),
+      refundsRequiredAmount: totalRefundsRequiredAmount,
+      outstandingRefundsAmount: totalRefundsRequiredAmount,
+      refundsRequiredCount: totalRefundsRequiredCount,
       refundedAmount: totalPlacementRefundedAmount,
       grossRevenue: roundMoney(placedRevenue + localRevenue),
       netCollectedRevenue: placementCohortNetCollected,
       placementCohortNetCollected,
+      recordedPeriodNetCollected,
+      isProfitMetric: false,
     },
     onlineOrders: {
       total: uniqueOrders.length,
+      placedCount: uniqueOrders.length,
+      activeCount: uniqueOrders.length - cancelledAndFailedCount,
+      acceptedCount: acceptedOrderCount,
+      deliveredCount: deliveredOrderCount,
+      cancelledCount: byStatus.cancelled + byStatus.declined,
+      failedDeliveryCount: byStatus.failed_delivery,
+      cancelledAndFailedCount,
+      cancelledAndFailedAmount: roundMoney(cancelledAndFailedValue),
+      verifiedPaidCount: verifiedPaidOrderCount,
+      verifiedCollectedAmount: roundMoney(paidRevenue),
+      outstandingCodCount,
+      outstandingCodAmount: roundMoney(outstandingCodAmount),
+      deliveredUnpaidCodCount: unpaidDeliveredOrders,
+      deliveredUnpaidCodAmount: roundMoney(uncollectedDeliveredRevenue),
+      unverifiedBankTransferCount,
+      unverifiedBankTransferAmount: roundMoney(unverifiedBankTransferAmount),
+      overdueBankTransferCount: overdueBankTransferOrders,
+      refundsRequiredCount,
+      refundsRequiredAmount: roundMoney(refundsRequiredAmount),
+      refundedCount: directPlacementRefundedCount,
+      refundedAmount: roundMoney(directPlacementRefundedAmount),
       byStatus,
       byPaymentMethod: onlineByMethod,
     },
     localSales: {
-      total: localSales.length,
+      total: activeLocalSalesCount,
+      voidedCount: voidedLocalSalesCount,
+      voidedAmount: roundMoney(voidedLocalSalesAmount),
+      voidedCollectedAmount: roundMoney(voidedCollectedLocalAmount),
+      activeCollectedRevenue: roundMoney(activeCollectedLocalRevenue),
+      collectedRevenue: roundMoney(collectedLocalRevenue),
+      outstandingAmount: roundMoney(outstandingLocalAmount),
+      refundsRequiredAmount: roundMoney(localRefundsRequiredAmount),
+      refundsRequiredCount: localRefundsRequiredCount,
+      refundedAmount: roundMoney(localPlacementRefundedAmount),
+      refundedCount: localPlacementRefundedCount,
       revenue: roundMoney(localRevenue),
+      byPaymentStatus: localByPaymentStatus,
       byPaymentMethod: localByMethod,
     },
     returns: {
       total: returns.length,
       pending: pendingReturns,
-      refundedCount: refundedCount + directPlacementRefundedCount,
+      refundsRequiredAmount: roundMoney(returnRefundsRequiredAmount),
+      refundsRequiredCount: returnRefundsRequiredCount,
+      returnRefundedCount: refundedCount,
+      returnRefundedAmount: roundMoney(returnRefundedAmount),
+      refundedCount: refundedCount + directPlacementRefundedCount + localPlacementRefundedCount,
       refundedAmount: totalPlacementRefundedAmount,
     },
+    placementCohortSummary: {
+      onlineCollectedRevenue: roundMoney(paidRevenue),
+      localCollectedRevenue: roundMoney(collectedLocalRevenue),
+      totalVerifiedCollected: roundMoney(paidRevenue + collectedLocalRevenue),
+      recordedRefundsForCohort: totalPlacementRefundedAmount,
+      outstandingRefundObligations: totalRefundsRequiredAmount,
+      netCollectedRevenue: placementCohortNetCollected,
+      isProfitMetric: false,
+    },
     paymentDateSummary: {
-      collectedOrderCount: paidInWindowUnique.length,
+      collectedOrderCount: verifiedPaidInWindow.length,
       collectedOnlineRevenue: roundMoney(collectedOnlineInWindow),
-      localSalesRevenue: roundMoney(localRevenue),
+      localSalesRevenue: roundMoney(collectedLocalRevenue),
       recordedRefundsInWindow: totalRefundedInWindowAmount,
       recordedPeriodNetCollected,
-      totalCollectedInWindow: roundMoney(collectedOnlineInWindow + localRevenue),
+      totalCollectedInWindow: roundMoney(collectedOnlineInWindow + collectedLocalRevenue),
       missingPaidAtOnlineCount: paidOrdersMissingPaidAt,
       missingPaidAtOnlineAmount: roundMoney(paidOrdersMissingPaidAtAmount),
+      isProfitMetric: false,
+    },
+    cashMovementSummary: {
+      collectedOnlineCount: verifiedPaidInWindow.length,
+      collectedOnlineAmount: roundMoney(collectedOnlineInWindow),
+      collectedLocalAmount: roundMoney(collectedLocalRevenue),
+      totalCashCollectedInWindow: roundMoney(collectedOnlineInWindow + collectedLocalRevenue),
+      refundsIssuedInWindowCount: totalRefundedInWindowCount,
+      refundsIssuedInWindowAmount: totalRefundedInWindowAmount,
+      netCashCollectedInWindow: recordedPeriodNetCollected,
+      isProfitMetric: false,
     },
     refundDateSummary: {
       refundedCount: totalRefundedInWindowCount,
       refundedAmount: totalRefundedInWindowAmount,
       directRefundCount: directRefundsInWindowUnique.length,
       directRefundAmount: roundMoney(directRefundInWindowAmount),
+      localRefundCount: refundedLocalSalesInWindow.length,
+      localRefundAmount: roundMoney(localRefundInWindowAmount),
       returnRefundCount: refundedReturnsInWindow.length,
       returnRefundAmount: roundMoney(returnRefundInWindowAmount),
       refundsMissingRefundedAt,
@@ -447,6 +795,9 @@ export async function getStoreAnalytics(rangeInput = '30d', now = new Date()) {
       unpaidDeliveredOrders,
       unpaidDeliveredAmount: roundMoney(uncollectedDeliveredRevenue),
       overdueBankTransferOrders,
+      localSalesMissingCollectedAmount,
+      localSalesMissingCollectedValue: roundMoney(localSalesMissingCollectedValue),
+      localSalesMissingSaleDate,
     },
     dailySeries,
     topProducts,

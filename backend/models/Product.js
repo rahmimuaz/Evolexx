@@ -65,6 +65,72 @@ const productSchema = new mongoose.Schema({
     unique: true,
     required: true
   },
+  productCode: {
+    type: String,
+    trim: true,
+    set: (v) => (typeof v === 'string' && v.trim() ? v.trim().toUpperCase() : undefined)
+  },
+  barcode: {
+    type: String,
+    trim: true
+  },
+  gtin: {
+    type: String,
+    trim: true
+  },
+  mpn: {
+    type: String,
+    trim: true
+  },
+  modelNumber: {
+    type: String,
+    trim: true
+  },
+  requiresSerialTracking: {
+    type: Boolean,
+    default: false
+  },
+  status: {
+    type: String,
+    enum: ['active', 'inactive', 'archived'],
+    default: 'active',
+    index: true
+  },
+  isActive: {
+    type: Boolean,
+    default: true,
+    index: true
+  },
+  archivedAt: {
+    type: Date,
+    default: null
+  },
+  archivedBy: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Admin'
+  },
+  archiveReason: {
+    type: String,
+    default: ''
+  },
+  stockRevision: {
+    type: Number,
+    default: 0
+  },
+  priceRevision: {
+    type: Number,
+    default: 0
+  },
+  lastStockAdjustment: {
+    at: Date,
+    by: { type: mongoose.Schema.Types.ObjectId, ref: 'Admin' },
+    reason: String,
+    notes: String,
+    delta: Number,
+    previousStock: Number,
+    newStock: Number,
+    variationSku: String
+  },
   name: {
     type: String,
     required: true
@@ -125,7 +191,29 @@ const productSchema = new mongoose.Schema({
     }],
     // SKU for this variation (optional)
     sku: {
-      type: String
+      type: String,
+      trim: true,
+      set: (v) => (typeof v === 'string' && v.trim() ? v.trim().toUpperCase() : undefined)
+    },
+    variationKey: {
+      type: String,
+      trim: true
+    },
+    barcode: {
+      type: String,
+      trim: true
+    },
+    gtin: {
+      type: String,
+      trim: true
+    },
+    mpn: {
+      type: String,
+      trim: true
+    },
+    isActive: {
+      type: Boolean,
+      default: true
     }
   }],
   // Legacy color variants (kept for backward compatibility)
@@ -183,6 +271,10 @@ const productSchema = new mongoose.Schema({
     type: Boolean,
     default: false
   },
+  isFeatured: {
+    type: Boolean,
+    default: false
+  },
   newArrivalOrder: {
     type: Number,
     default: 0
@@ -194,34 +286,47 @@ const productSchema = new mongoose.Schema({
   }
 });
 
-// Pre-save hook to generate slug from product name
+// Pre-save hook to generate slug from product name only when missing (preserves existing URLs)
 productSchema.pre('save', async function () {
-  // Only generate slug if name is modified or slug doesn't exist
-  if (this.isModified('name') || !this.slug) {
+  if (!this.slug && this.name) {
     let baseSlug = generateSlug(this.name);
     let slug = baseSlug;
     let counter = 1;
-    
+
     // Check for existing slugs and make unique if necessary
     while (true) {
-      const existingProduct = await mongoose.model('Product').findOne({ 
+      const existingQuery = mongoose.model('Product').findOne({
         slug: slug,
-        _id: { $ne: this._id } // Exclude current document
+        _id: { $ne: this._id }
       });
-      
+      const sess = typeof this.$session === 'function' ? this.$session() : null;
+      if (sess) existingQuery.session(sess);
+      const existingProduct = await existingQuery;
+
       if (!existingProduct) {
         break;
       }
-      
-      // Append counter to make slug unique
+
       slug = `${baseSlug}-${counter}`;
       counter++;
     }
-    
+
     this.slug = slug;
   }
 });
 
-const Product = mongoose.model('Product', productSchema);
+productSchema.index(
+  { productCode: 1 },
+  { unique: true, partialFilterExpression: { productCode: { $type: 'string', $gt: '' } } }
+);
+productSchema.index(
+  { 'variations.sku': 1 },
+  { unique: true, partialFilterExpression: { 'variations.sku': { $type: 'string', $gt: '' } } }
+);
+productSchema.index({ barcode: 1 }, { sparse: true });
+productSchema.index({ 'variations.barcode': 1 }, { sparse: true });
+productSchema.index({ status: 1, isActive: 1, displayOrder: 1, createdAt: -1 });
 
-export default Product; 
+const Product = mongoose.models.Product || mongoose.model('Product', productSchema);
+
+export default Product;

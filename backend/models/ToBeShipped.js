@@ -62,6 +62,9 @@ const toBeShippedSchema = mongoose.Schema(
     paidAt: {
       type: Date,
     },
+    collectedAmount: {
+      type: Number,
+    },
     paymentConfirmedBy: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Admin',

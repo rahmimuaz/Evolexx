@@ -1,5 +1,6 @@
 import Product from '../models/Product.js';
-import { sameAttributes } from '../utils/productSelection.js';
+import { computeActiveVariationStock, sameAttributes } from '../utils/productSelection.js';
+import { movementKey, recordInventoryMovement, stockOf, systemActor } from './inventoryMovements.js';
 
 const manualReconciliationError = (message) =>
   Object.assign(new Error(message), { statusCode: 409, manualReconciliation: true });
@@ -21,7 +22,12 @@ export async function restoreStock(order, session, options = {}) {
     return { restored: false, alreadyRestored: true };
   }
 
+  const movementType = options.movementType || 'order_declined';
+  const refType = options.referenceType || 'Order';
+  const actor = options.actor || systemActor();
+  let itemIndex = -1;
   for (const item of order.orderItems || []) {
+    itemIndex += 1;
     if (!Number.isSafeInteger(item.quantity) || item.quantity < 1) {
       throw manualReconciliationError('Invalid historical order quantity; manual reconciliation required.');
     }
@@ -29,6 +35,8 @@ export async function restoreStock(order, session, options = {}) {
     if (!product) {
       throw manualReconciliationError('Product missing; manual inventory reconciliation required.');
     }
+    let movementVariation = null;
+    let previousQuantity;
     if (hasVariationAttributes(item.selectedVariation)) {
       if (!product.hasVariations || !Array.isArray(product.variations)) {
         throw manualReconciliationError('Product variation configuration changed; manual inventory reconciliation required.');
@@ -37,15 +45,30 @@ export async function restoreStock(order, session, options = {}) {
       if (!variation) {
         throw manualReconciliationError('Variation missing; manual inventory reconciliation required.');
       }
+      movementVariation = variation;
+      previousQuantity = stockOf(product, variation);
       variation.stock += item.quantity;
-      product.stock = product.variations.reduce((sum, v) => sum + v.stock, 0);
+      product.stock = computeActiveVariationStock(product.variations);
     } else {
       if (product.hasVariations) {
         throw manualReconciliationError('Product converted to variations; manual inventory reconciliation required.');
       }
+      previousQuantity = stockOf(product, null);
       product.stock += item.quantity;
     }
+    product.stockRevision = (product.stockRevision || 0) + 1;
     await product.save({ session });
+    await recordInventoryMovement({
+      product,
+      variation: movementVariation,
+      previousQuantity,
+      resultingQuantity: previousQuantity + item.quantity,
+      movementType,
+      reason: options.reason || movementType.replace(/_/g, ' '),
+      reference: { type: refType, id: order._id, number: order.orderNumber, itemIndex },
+      actor,
+      idempotencyKey: movementKey(movementType, refType, order._id, product, movementVariation, itemIndex),
+    }, session);
   }
 
   order.stockRestored = true;

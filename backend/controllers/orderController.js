@@ -1,9 +1,10 @@
 import PaymentProof from '../models/PaymentProof.js';
 import { email as validateEmail, text } from '../utils/validation.js';
 import { restoreStock } from '../services/inventory.js';
+import { adminActor, movementKey, recordInventoryMovement, stockOf } from '../services/inventoryMovements.js';
 import { emailHtml, safeHtml } from '../utils/validation.js';
 import mongoose from 'mongoose';
-import { badRequest, resolveSelection } from '../utils/productSelection.js';
+import { badRequest, computeActiveVariationStock, resolveSelection } from '../utils/productSelection.js';
 import Order, { computeReservationExpiry } from '../models/Order.js';
 import User from '../models/userModel.js';
 import ToBeShipped from '../models/ToBeShipped.js'; // Import the ToBeShipped model
@@ -20,6 +21,8 @@ import {
   ensureToBeShippedOrderIdIndex,
   stripAdminOrderAuditFields,
   resolveFullRemainingRefundAmount,
+  resolveVerifiedCollectedAmount,
+  lockAndSummarizeOrderRefundState,
   attachRemainingRefundableAmounts,
 } from '../utils/fulfillmentConfig.js';
 import OrderIdempotency from '../models/OrderIdempotency.js';
@@ -409,7 +412,11 @@ export const createOrder = asyncHandler(async (req, res) => {
         }
       }
       finalOrderItems = [];
+      const newOrderId = new mongoose.Types.ObjectId();
+      const reservationNumber = await Order.generateOrderNumber();
+      let reservationIndex = -1;
       for (const item of requestedItems) {
+        reservationIndex += 1;
         const product = await Product.findById(item.product).session(session);
         const selection = resolveSelection(product, item.selectedVariation, item.quantity);
         finalOrderItems.push({
@@ -420,18 +427,32 @@ export const createOrder = asyncHandler(async (req, res) => {
           price: selection.price,
           selectedVariation: selection.selectedVariation,
         });
+        const quantityBefore = stockOf(product, selection.variation);
         // Read and update sequentially so duplicate items cannot oversell stock.
         if (selection.variation) {
           selection.variation.stock -= item.quantity;
-          product.stock = product.variations.reduce((sum, v) => sum + v.stock, 0);
+          product.stock = computeActiveVariationStock(product.variations);
         } else {
           product.stock -= item.quantity;
         }
+        product.stockRevision = (product.stockRevision || 0) + 1;
         await product.save({ session });
+        await recordInventoryMovement({
+          product,
+          variation: selection.variation,
+          previousQuantity: quantityBefore,
+          resultingQuantity: quantityBefore - item.quantity,
+          movementType: 'order_reservation',
+          reason: 'Online order stock reservation',
+          reference: { type: 'Order', id: newOrderId, number: reservationNumber, itemIndex: reservationIndex },
+          actor: { type: 'user', id: user._id },
+          idempotencyKey: movementKey('order_reservation', 'Order', newOrderId, product, selection.variation, reservationIndex),
+        }, session);
       }
       finalTotalPrice = finalOrderItems.reduce((sum, item) => sum + item.price * item.quantity, 0);
-      const orderNumber = await Order.generateOrderNumber();
+      const orderNumber = reservationNumber;
       [order] = await Order.create([{
+        _id: newOrderId,
         orderNumber, user: user._id, orderItems: finalOrderItems,
         shippingAddress, paymentMethod, totalPrice: finalTotalPrice,
         reserveExpiresAt: computeReservationExpiry(paymentMethod),
@@ -729,6 +750,7 @@ export const updateOrderStatus = asyncHandler(async (req, res) => {
           paymentStatus: order.paymentStatus,
           isPaid,
           paidAt: order.paidAt,
+          ...(order.collectedAmount !== undefined ? { collectedAmount: order.collectedAmount } : {}),
           paymentConfirmedBy: order.paymentConfirmedBy,
           paymentReference: order.paymentReference || '',
           paymentNotes: order.paymentNotes || '',
@@ -756,7 +778,7 @@ export const updateOrderStatus = asyncHandler(async (req, res) => {
         if (!locked) {
           throw conflict('Order was already updated concurrently. Please refresh and try again.');
         }
-        const restockResult = await restoreStock(locked, session);
+        const restockResult = await restoreStock(locked, session, { movementType: 'order_declined', referenceType: 'Order', actor: adminActor(getAdminActorId(req)), reason: `Order ${status}` });
         stockChanged = Boolean(restockResult?.restored);
         const wasPaid = Boolean(locked.isPaid || locked.paymentStatus === 'completed');
         result = await Order.findByIdAndUpdate(
@@ -846,6 +868,7 @@ export const updatePaymentStatus = asyncHandler(async (req, res) => {
     isPaid: paymentStatus === 'completed',
     ...(paymentStatus === 'completed' ? {
       paidAt: now,
+      collectedAmount: current.collectedAmount ?? current.totalPrice,
       ...(actorId ? { paymentConfirmedBy: actorId } : {}),
       verificationOverdue: false,
     } : {}),
@@ -898,60 +921,69 @@ export const recordOrderRefund = asyncHandler(async (req, res) => {
 
   const refundReference = text(req.body?.refundReference, 'refund reference', 120);
   const refundNotes = optionalText(req.body?.refundNotes, 'refund notes', 500) || '';
-  const current = await Order.findById(req.params.id).lean();
-  if (!current) {
-    res.status(404);
-    throw new Error('Order not found');
-  }
-  if (!['declined', 'denied'].includes(current.status)) {
-    throw badRequest('Verified refunds on pre-dispatch orders require declined or denied status.');
-  }
-  if (!(current.isPaid || current.paymentStatus === 'completed') || !current.refundRequired) {
-    throw badRequest('Only prepaid orders flagged as refundRequired can record a verified refund.');
-  }
-  if (current.refundStatus === 'issued') {
-    throw conflict('A refund has already been recorded for this order.');
-  }
-
-  const existingRefundedReturns = await ReturnRequest.find({
-    orderNumber: current.orderNumber,
-    status: 'refunded',
-  }).select('totalRefundAmount').lean();
-  const alreadyRefundedViaReturns = existingRefundedReturns.reduce(
-    (sum, r) => sum + (Number(r.totalRefundAmount) || 0),
-    0
-  );
-  const refundedAmount = resolveFullRemainingRefundAmount(
-    current.totalPrice,
-    alreadyRefundedViaReturns,
-    req.body?.refundedAmount
-  );
   const actorId = getAdminActorId(req);
 
-  const updated = await Order.findOneAndUpdate(
-    {
-      _id: current._id,
-      status: { $in: ['declined', 'denied'] },
-      refundRequired: true,
-      refundStatus: { $ne: 'issued' },
-    },
-    {
-      $set: {
-        refundStatus: 'issued',
-        refundedAmount,
-        refundedAt: new Date(),
-        ...(actorId ? { refundedBy: actorId } : {}),
-        refundReference,
-        refundNotes,
-      },
-    },
-    { returnDocument: 'after' }
-  )
-    .populate('orderItems.product')
-    .lean();
+  const session = await mongoose.startSession();
+  let updated = null;
+  try {
+    await session.withTransaction(async () => {
+      const refundState = await lockAndSummarizeOrderRefundState({
+        OrderModel: Order,
+        ToBeShippedModel: ToBeShipped,
+        ReturnRequestModel: ReturnRequest,
+        orderId: req.params.id,
+        session,
+      });
+      const current = refundState.orderDoc;
+      if (!current) {
+        const err = new Error('Order not found');
+        err.statusCode = 404;
+        throw err;
+      }
+      if (!['declined', 'denied'].includes(current.status)) {
+        throw badRequest('Verified refunds on pre-dispatch orders require declined or denied status.');
+      }
+      if (refundState.verifiedCollected <= 0 || !current.refundRequired) {
+        throw badRequest('Only prepaid orders with verified collected funds and refundRequired can record a refund.');
+      }
+      if (current.refundStatus === 'issued' || refundState.shipmentDoc?.refundStatus === 'issued') {
+        throw conflict('A refund has already been recorded for this order.');
+      }
 
-  if (!updated) {
-    throw conflict('Refund was already recorded concurrently.');
+      const refundedAmount = resolveFullRemainingRefundAmount(
+        refundState.verifiedCollected,
+        refundState.alreadyRefundedTotal,
+        req.body?.refundedAmount
+      );
+
+      updated = await Order.findOneAndUpdate(
+        {
+          _id: current._id,
+          status: { $in: ['declined', 'denied'] },
+          refundRequired: true,
+          refundStatus: { $ne: 'issued' },
+        },
+        {
+          $set: {
+            refundStatus: 'issued',
+            refundedAmount,
+            refundedAt: new Date(),
+            ...(actorId ? { refundedBy: actorId } : {}),
+            refundReference,
+            refundNotes,
+          },
+        },
+        { session, returnDocument: 'after' }
+      )
+        .populate('orderItems.product')
+        .lean();
+
+      if (!updated) {
+        throw conflict('Refund was already recorded concurrently.');
+      }
+    });
+  } finally {
+    await session.endSession();
   }
 
   res.status(200).json({
@@ -964,14 +996,35 @@ export const recordOrderRefund = asyncHandler(async (req, res) => {
 // @route   DELETE /api/orders/:id
 // @access  Private/Admin
 export const deleteOrder = asyncHandler(async (req, res) => {
+  if (String(process.env.ALLOW_ORDER_HARD_DELETE || '').toLowerCase() !== 'true') {
+    const err = new Error('Destructive order deletion is disabled to preserve business and audit records. Use Decline or Cancel instead.');
+    err.statusCode = 403;
+    throw err;
+  }
+
   const session = await mongoose.startSession();
   let stockChanged = false;
   try {
     await session.withTransaction(async () => {
       const order = await Order.findById(req.params.id).session(session);
       if (!order) throw badRequest('Order not found.');
+      if (
+        order.isPaid ||
+        order.paymentStatus === 'completed' ||
+        order.refundRequired ||
+        order.refundStatus === 'issued' ||
+        Boolean(order.bankTransferProof)
+      ) {
+        throw conflict('Orders with payments, receipts, or refund obligations cannot be deleted.');
+      }
+      const linkedReturn = await ReturnRequest.exists({
+        $or: [{ orderId: order._id }, { orderNumber: order.orderNumber }],
+      }).session(session);
+      if (linkedReturn) {
+        throw conflict('Orders with associated return requests cannot be deleted.');
+      }
       if (!['pending', 'approved', 'declined', 'denied'].includes(order.status)) throw badRequest('Fulfilled orders cannot be deleted.');
-      const restockResult = await restoreStock(order, session);
+      const restockResult = await restoreStock(order, session, { movementType: 'inventory_correction', referenceType: 'Order', actor: adminActor(getAdminActorId(req)), reason: 'Unpaid order deleted by admin' });
       stockChanged = Boolean(restockResult?.restored);
       await Order.deleteOne({ _id: order._id }, { session });
     });

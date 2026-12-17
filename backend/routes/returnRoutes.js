@@ -4,6 +4,8 @@ import {
   getMyReturns,
   getReturnById,
   getAdminReturns,
+  inspectReturnRequest,
+  recordReturnRefund,
   updateReturnStatus,
 } from '../controllers/returnController.js';
 import { protect, admin } from '../middleware/authMiddleware.js';
@@ -17,6 +19,8 @@ router.get('/:id', protect, getReturnById);
 
 // Admin routes
 router.get('/admin/list', protect, admin, getAdminReturns);
+router.patch('/admin/:id/inspect', protect, admin, inspectReturnRequest);
+router.patch('/admin/:id/refund', protect, admin, recordReturnRefund);
 router.patch('/admin/:id/status', protect, admin, updateReturnStatus);
 
 export default router;

@@ -27,7 +27,7 @@ const query = value => ({ populate() { return this; }, lean: async () => value }
 test('every product mutation and admin registration requires admin protection before uploads', async () => {
   const routes = productRoutes.stack.filter(layer => layer.route);
   const mutations = routes.filter(layer => ['post', 'put', 'patch', 'delete'].some(method => layer.route.methods[method]) && !layer.route.path.endsWith('/reviews'));
-  assert.equal(mutations.length, 6);
+  assert.equal(mutations.length, 12);
   for (const layer of [...mutations, adminRoutes.stack.find(layer => layer.route?.path === '/register')]) {
     assert.equal(layer.route.stack[0].handle, adminProtect);
     const { res, error } = await invoke(layer.route.stack[0].handle, { headers: {} });

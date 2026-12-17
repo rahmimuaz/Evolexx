@@ -34,6 +34,15 @@ const localSaleSchema = mongoose.Schema(
           type: String,
           required: true,
         },
+        productCode: {
+          type: String,
+        },
+        variationSku: {
+          type: String,
+        },
+        variationKey: {
+          type: String,
+        },
         quantity: {
           type: Number,
           required: true,
@@ -55,6 +64,16 @@ const localSaleSchema = mongoose.Schema(
           stock: Number,
           price: Number,
           discountPrice: Number,
+        },
+        restockInspection: {
+          sellableQty: { type: Number, default: 0 },
+          damagedQty: { type: Number, default: 0 },
+          lostQty: { type: Number, default: 0 },
+          unreturnedQty: { type: Number, default: 0 },
+          restockedQty: { type: Number, default: 0 },
+          manualReconciliationRequired: { type: Boolean, default: false },
+          notes: { type: String, default: '' },
+          inspectedAt: { type: Date, default: null },
         },
       },
     ],
@@ -89,12 +108,130 @@ const localSaleSchema = mongoose.Schema(
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Admin',
     },
+    status: {
+      type: String,
+      enum: ['completed', 'voided'],
+      default: 'completed',
+      index: true,
+    },
+    paymentStatus: {
+      type: String,
+      enum: ['paid', 'partial', 'unpaid'],
+      default: 'paid',
+      index: true,
+    },
+    collectedAmount: {
+      type: Number,
+    },
+    outstandingAmount: {
+      type: Number,
+      default: 0,
+    },
+    voidedAt: {
+      type: Date,
+      default: null,
+    },
+    voidedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Admin',
+    },
+    voidReason: {
+      type: String,
+      default: '',
+    },
+    refundRequired: {
+      type: Boolean,
+      default: false,
+    },
+    refundRequiredAt: {
+      type: Date,
+      default: null,
+    },
+    refundStatus: {
+      type: String,
+      enum: ['none', 'required', 'issued'],
+      default: 'none',
+    },
+    refundedAmount: {
+      type: Number,
+      default: 0,
+    },
+    refundedAt: {
+      type: Date,
+      default: null,
+    },
+    refundedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Admin',
+    },
+    refundReference: {
+      type: String,
+      default: '',
+    },
+    refundNotes: {
+      type: String,
+      default: '',
+    },
+    stockRestored: {
+      type: Boolean,
+      default: false,
+    },
+    restockResolved: {
+      type: Boolean,
+      default: false,
+    },
+    restockDisposition: {
+      type: String,
+      enum: [
+        'none',
+        'pending_inspection',
+        'sellable_restocked',
+        'partial_restocked',
+        'mixed_no_restock',
+        'damaged',
+        'lost',
+        'unreturned',
+        'manual_reconciliation',
+      ],
+      default: 'none',
+    },
+    restockSummary: {
+      sellableQty: { type: Number, default: 0 },
+      damagedQty: { type: Number, default: 0 },
+      lostQty: { type: Number, default: 0 },
+      unreturnedQty: { type: Number, default: 0 },
+      restockedQty: { type: Number, default: 0 },
+    },
+    restockedAt: {
+      type: Date,
+      default: null,
+    },
+    restockedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Admin',
+    },
+    restockNotes: {
+      type: String,
+      default: '',
+    },
+    manualReconciliationRequired: {
+      type: Boolean,
+      default: false,
+    },
+    manualReconciliationReason: {
+      type: String,
+      default: '',
+    },
   },
   {
     timestamps: true,
   }
 );
 
-const LocalSale = mongoose.model('LocalSale', localSaleSchema);
+localSaleSchema.index({ status: 1, saleDate: -1 });
+localSaleSchema.index({ refundedAt: -1 });
+localSaleSchema.index({ voidedAt: -1 });
+
+const LocalSale = mongoose.models.LocalSale || mongoose.model('LocalSale', localSaleSchema);
 
 export default LocalSale;

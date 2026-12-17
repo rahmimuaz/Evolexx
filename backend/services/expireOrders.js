@@ -2,6 +2,7 @@ import mongoose from 'mongoose';
 import Order from '../models/Order.js';
 import { restoreStock } from './inventory.js';
 import { invalidateMetaCatalogFeedCache } from './metaCatalogFeed.js';
+import { scheduleRestockNotificationCheck } from './restockNotifications.js';
 
 /**
  * Expires overdue unverified COD reservations and flags overdue Bank Transfer
@@ -31,6 +32,7 @@ export async function expireOrdersWithSummary(now = new Date()) {
   for (const { _id } of candidates) {
     const session = await mongoose.startSession();
     let outcome = 'noop';
+    let restoredProductIds = [];
     try {
       await session.withTransaction(async () => {
         const current = await Order.findOne({
@@ -85,7 +87,8 @@ export async function expireOrdersWithSummary(now = new Date()) {
         );
         if (!locked) return;
 
-        await restoreStock(locked, session);
+        await restoreStock(locked, session, { movementType: 'reservation_expired', referenceType: 'Order', reason: 'Reservation expired' });
+        restoredProductIds = (locked.orderItems || []).map((it) => it?.product).filter(Boolean);
         await Order.updateOne(
           { _id: locked._id },
           {
@@ -103,6 +106,9 @@ export async function expireOrdersWithSummary(now = new Date()) {
       if (outcome === 'expired') {
         expired += 1;
         try { invalidateMetaCatalogFeedCache(); } catch { /* cache invalidation must not fail cleanup */ }
+        for (const pid of new Set(restoredProductIds.map(String))) {
+          scheduleRestockNotificationCheck(pid);
+        }
       } else if (outcome === 'flagged_overdue') {
         flaggedOverdue += 1;
       }

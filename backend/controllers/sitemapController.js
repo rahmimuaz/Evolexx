@@ -1,6 +1,7 @@
 // backend/controllers/sitemapController.js
 import Product from '../models/Product.js';
 import asyncHandler from 'express-async-handler';
+import { PUBLIC_PRODUCT_QUERY } from '../utils/productSelection.js';
 
 // Helper function to escape XML special characters
 const escapeXml = (unsafe) => {
@@ -23,8 +24,11 @@ export const generateSitemap = asyncHandler(async (req, res) => {
     // Get base URL from environment or use default
     const baseUrl = process.env.CLIENT_BASE_URL || 'https://www.evolexx.lk';
     
-    // Get all products that have slugs (active products)
-    const products = await Product.find({ slug: { $exists: true, $ne: null, $ne: '' } })
+    // Get all publicly visible products that have slugs
+    const products = await Product.find({
+      ...PUBLIC_PRODUCT_QUERY,
+      slug: { $exists: true, $nin: [null, ''] },
+    })
       .select('slug updatedAt')
       .sort({ updatedAt: -1 })
       .limit(500); // Increased limit for more products
